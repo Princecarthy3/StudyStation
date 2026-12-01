@@ -3,8 +3,9 @@ import crypto from "crypto";
 import { cookies } from "next/headers";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
-export const ADMIN_EMAIL = "studystation.support@gmail.com";
-export const ADMIN_PASSWORD = "Omega006";
+export const ADMIN_EMAIL =
+  process.env.ADMIN_EMAIL?.trim() || "studystation.support@gmail.com";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD?.trim() || "Omega006";
 export const ADMIN_COOKIE_NAME = "studystation_admin_session";
 
 // 7 days expiration
@@ -12,6 +13,7 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 function getSecretKey(): string {
   return (
+    process.env.ADMIN_SESSION_SECRET ||
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.DATABASE_URL ||
     "studystation-admin-secret-omega006-2026"
@@ -125,11 +127,18 @@ export async function getAdminSession(): Promise<AdminSession | null> {
 
 /**
  * Checks if the provided email and password match the admin credentials.
+ * Employs timing-safe comparisons to prevent timing side-channel attacks.
  */
 export function verifyAdminCredentials(email: string, password: string): boolean {
   if (typeof email !== "string" || typeof password !== "string") return false;
-  return (
-    email.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase() &&
-    password === ADMIN_PASSWORD
-  );
+  if (!email.trim() || !password) return false;
+
+  const expectedEmail = ADMIN_EMAIL.trim().toLowerCase();
+  const inputEmail = email.trim().toLowerCase();
+  if (inputEmail !== expectedEmail) return false;
+
+  // Use timing-safe comparison on SHA-256 hashes to prevent timing attacks
+  const inputHash = crypto.createHash("sha256").update(password).digest();
+  const expectedHash = crypto.createHash("sha256").update(ADMIN_PASSWORD).digest();
+  return crypto.timingSafeEqual(inputHash, expectedHash);
 }

@@ -8,22 +8,28 @@ export const maxDuration = 60;
 
 function isAuthorized(request: Request) {
   const cronSecret = process.env.CRON_SECRET?.trim();
-  const vercelCron = request.headers.get("x-vercel-cron");
-  if (vercelCron) return true;
 
-  if (!cronSecret) return false;
+  // If a CRON_SECRET is configured, strictly enforce matching authorization
+  if (cronSecret) {
+    const authHeader = request.headers.get("authorization") || "";
+    if (authHeader === `Bearer ${cronSecret}`) return true;
 
-  const authHeader = request.headers.get("authorization") || "";
-  if (authHeader === `Bearer ${cronSecret}`) return true;
+    const headerSecret = request.headers.get("x-cron-secret") || "";
+    if (headerSecret === cronSecret) return true;
 
-  const headerSecret = request.headers.get("x-cron-secret") || "";
-  if (headerSecret === cronSecret) return true;
+    try {
+      const url = new URL(request.url);
+      if (url.searchParams.get("secret") === cronSecret) return true;
+    } catch {
+      /* ignore */
+    }
 
-  try {
-    const url = new URL(request.url);
-    if (url.searchParams.get("secret") === cronSecret) return true;
-  } catch {
-    /* ignore */
+    return false;
+  }
+
+  // If no CRON_SECRET is configured, only allow running in local development mode
+  if (process.env.NODE_ENV === "development") {
+    return true;
   }
 
   return false;

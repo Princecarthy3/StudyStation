@@ -11,14 +11,13 @@ import {
   ArrowRight,
   Loader2,
   CheckCircle2,
-  Sparkles,
   ArrowLeft,
 } from "lucide-react";
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("studystation.support@gmail.com");
-  const [password, setPassword] = useState("Omega006");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -51,12 +50,6 @@ export default function AdminLoginPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleFillCredentials = () => {
-    setEmail("studystation.support@gmail.com");
-    setPassword("Omega006");
-    setError(null);
   };
 
   return (
@@ -101,21 +94,6 @@ export default function AdminLoginPage() {
             </p>
           </div>
 
-          {/* Quick preset badge */}
-          <div className="mb-6 p-3 rounded-xl bg-indigo-500/[0.08] border border-indigo-500/20 flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2 text-indigo-300">
-              <Sparkles className="w-4 h-4 text-indigo-400 shrink-0" />
-              <span>Dedicated master credentials pre-configured</span>
-            </div>
-            <button
-              type="button"
-              onClick={handleFillCredentials}
-              className="text-[11px] font-semibold text-indigo-300 hover:text-white bg-indigo-500/20 hover:bg-indigo-500/40 px-2.5 py-1 rounded-md transition-colors"
-            >
-              Fill Preset
-            </button>
-          </div>
-
           {/* Error Banner */}
           {error && (
             <div className="mb-5 p-3 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center gap-2.5 text-xs text-red-300">
@@ -143,9 +121,10 @@ export default function AdminLoginPage() {
                 <input
                   type="email"
                   required
+                  autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="studystation.support@gmail.com"
+                  placeholder="admin@domain.com"
                   className="w-full bg-[#151b2d] border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
                 />
               </div>
@@ -160,6 +139,7 @@ export default function AdminLoginPage() {
                 <input
                   type="password"
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
