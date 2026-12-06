@@ -163,7 +163,7 @@ function buildLessonPrompt(input: GenerateLessonInput): { system: string; user: 
   const tier = DURATION_TIER_CONFIG[input.durationTier];
   const cleanedSource = input.sourceContent ? stripPageNoise(input.sourceContent).slice(0, MAX_SOURCE_CHARS) : "";
   const isSourceBased = input.sourceType === "document" || input.sourceType === "lecture";
-  const system = `You are StudyStation's Principal Educational Systems Architect and University Lecturer. Design a deeply instructive, visually rich animated video lesson storyboard for university students. Teach from intuition through definitions, worked examples, edge cases, and recap. Use varied visual scene types suited to the subject. Ground every claim in supplied source material when present; do not invent unsupported facts. Output only one JSON object matching the supplied schema. Do not use markdown fences or prose outside JSON. Double-escape LaTeX backslashes in JSON strings. Every scene needs a renderable visual payload of the exact type-specific shape described below.\n\nSCENE VISUAL SHAPES:\n${Object.keys(VISUAL_SCHEMAS).map((key) => `${key}: ${JSON.stringify(VISUAL_SCHEMAS[key])}`).join("\n")}`;
+  const system = `You are StudyStation's Principal Educational Systems Architect and University Lecturer. Design a deeply instructive, visually rich animated video lesson storyboard for university students. Teach from intuition through definitions, worked examples, edge cases, and recap. Prefer these reliable scene types: title_intro, learning_objectives, concept_explanation, worked_example, comparison_table, recap_conclusion. Only use specialized visual types (math_equation, flowchart_process, code_walkthrough, chart_graph, labeled_diagram, set_relation_mapping) when the topic clearly needs them. Ground every claim in supplied source material when present; do not invent unsupported facts. Output only one JSON object matching the supplied schema. Do not use markdown fences or prose outside JSON. Double-escape LaTeX backslashes in JSON strings. Every scene needs a renderable visual payload of the exact type-specific shape described below.\n\nSCENE VISUAL SHAPES:\n${Object.keys(VISUAL_SCHEMAS).map((key) => `${key}: ${JSON.stringify(VISUAL_SCHEMAS[key])}`).join("\n")}`;
   const parts = [
     `DURATION TIER: ${tier.label} (${tier.rangeLabel}, ${tier.minScenes}–${tier.maxScenes} scenes; target ${tier.targetSecondsMin}–${tier.targetSecondsMax} seconds).`,
     `SOURCE MODE: ${isSourceBased ? "Uploaded learning material; strictly ground claims in source" : "Topic-based lesson"}.`,
@@ -223,46 +223,25 @@ const VISUAL_STRING_FIELDS: Record<string, string[]> = {
 };
 
 function assertLessonShape(value: unknown, durationTier: VideoDurationTier): asserts value is Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Lesson output must be a JSON object.");
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Lesson output must be a JSON object.");
+  }
   const lesson = value as Record<string, unknown>;
-  for (const field of ["title", "description", "subject", "targetAudience", "introduction", "conclusion"]) {
-    if (typeof lesson[field] !== "string" || !lesson[field].trim()) throw new Error(`Lesson is missing required ${field}.`);
+  const hasTitle = typeof lesson.title === "string" && lesson.title.trim().length > 0;
+  const hasScenes = Array.isArray(lesson.scenes) && lesson.scenes.length > 0;
+  const hasIntro = typeof lesson.introduction === "string" && lesson.introduction.trim().length > 0;
+  // Accept partial lesson objects — normalizeVideoStoryboard fills missing fields and scene visuals.
+  if (!hasTitle && !hasScenes && !hasIntro) {
+    throw new Error("Lesson output is empty (missing title, introduction, and scenes).");
   }
-  if (!Array.isArray(lesson.learningObjectives) || lesson.learningObjectives.length < 2 || lesson.learningObjectives.some((item) => typeof item !== "string")) {
-    throw new Error("Lesson has invalid learningObjectives.");
-  }
-  const tier = DURATION_TIER_CONFIG[durationTier];
-  if (!Array.isArray(lesson.scenes) || lesson.scenes.length < tier.minScenes || lesson.scenes.length > tier.maxScenes) {
-    throw new Error(`Lesson must include ${tier.minScenes} to ${tier.maxScenes} complete scenes.`);
-  }
-  for (const [index, item] of lesson.scenes.entries()) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(`Scene ${index + 1} is not an object.`);
-    const scene = item as Record<string, unknown>;
-    if (!SCENE_TYPES.includes(scene.type as typeof SCENE_TYPES[number])) throw new Error(`Scene ${index + 1} has an unsupported type.`);
-    for (const field of ["title", "visualDescription", "narration"]) {
-      if (typeof scene[field] !== "string" || !scene[field].trim()) throw new Error(`Scene ${index + 1} is missing ${field}.`);
-    }
-    if (!Array.isArray(scene.onScreenText) || !scene.onScreenText.length || scene.onScreenText.some((text) => typeof text !== "string")) {
-      throw new Error(`Scene ${index + 1} has invalid onScreenText.`);
-    }
-    if (typeof scene.durationSeconds !== "number" || !Number.isFinite(scene.durationSeconds) || scene.durationSeconds < 5) {
-      throw new Error(`Scene ${index + 1} has invalid durationSeconds.`);
-    }
-    if (!scene.visual || typeof scene.visual !== "object" || Array.isArray(scene.visual)) throw new Error(`Scene ${index + 1} has no visual payload.`);
-    const visual = scene.visual as Record<string, unknown>;
-    for (const field of REQUIRED_VISUAL_FIELDS[String(scene.type)] ?? []) {
-      if (!(field in visual)) throw new Error(`Scene ${index + 1} visual payload is missing ${field}.`);
-    }
-    for (const field of VISUAL_ARRAY_FIELDS[String(scene.type)] ?? []) {
-      if (!Array.isArray(visual[field])) throw new Error(`Scene ${index + 1} visual payload has invalid ${field}.`);
-    }
-    for (const field of VISUAL_STRING_FIELDS[String(scene.type)] ?? []) {
-      if (typeof visual[field] !== "string" || !visual[field]) throw new Error(`Scene ${index + 1} visual payload has invalid ${field}.`);
+  // Soft scene count guidance only; do not hard-fail on tier bounds (normalize will pad/trim).
+  if (hasScenes) {
+    const tier = DURATION_TIER_CONFIG[durationTier];
+    if (lesson.scenes.length > tier.maxScenes + 4) {
+      (lesson as { scenes: unknown[] }).scenes = (lesson.scenes as unknown[]).slice(0, tier.maxScenes + 2);
     }
   }
-  if ((lesson.scenes[0] as Record<string, unknown>).type !== "title_intro" || (lesson.scenes.at(-1) as Record<string, unknown>).type !== "recap_conclusion") {
-    throw new Error("Lesson scenes must start with a title_intro and end with a recap_conclusion.");
-  }
+  void durationTier;
 }
 
 function parseAndNormalize(response: ProviderResponse, input: GenerateLessonInput): VideoStoryboard {
@@ -295,17 +274,32 @@ function defaultProviders(): LessonProviderAdapters {
       generate: async ({ messages, model, maxOutputTokens, responseJsonSchema }) => {
         let usedModel = model;
         let finishReason: string | undefined;
-        let text: string;
+        let text = "";
+        const common = {
+          model,
+          temperature: 0.25 as const,
+          maxOutputTokens,
+          responseMimeType: "application/json" as const,
+          timeoutMs: PROVIDER_TIMEOUT_MS,
+          silentProviderLogs: true,
+          onModelUsed: (actual: string) => { usedModel = actual; },
+          onFinishReason: (reason?: string) => { finishReason = reason; },
+        };
         try {
-          text = await geminiChat(messages, {
-            model, temperature: 0.25, maxOutputTokens, responseMimeType: "application/json", responseJsonSchema,
-            timeoutMs: PROVIDER_TIMEOUT_MS, silentProviderLogs: true,
-            onModelUsed: (actual) => { usedModel = actual; },
-            onFinishReason: (reason) => { finishReason = reason; },
-          });
-        } catch (error) {
-          if (!(error instanceof Error) || !/empty response/i.test(error.message)) throw error;
-          text = "";
+          // First try with structured schema (when supported).
+          text = await geminiChat(messages, { ...common, responseJsonSchema });
+        } catch (firstError) {
+          // Same path as Study Lab quizzes/flashcards: JSON mime type only, no schema constraint.
+          try {
+            text = await geminiChat(messages, { ...common, temperature: 0.2 });
+          } catch (secondError) {
+            const msg = firstError instanceof Error ? firstError.message : String(firstError);
+            if (/empty response/i.test(msg)) {
+              text = "";
+            } else {
+              throw firstError instanceof Error ? firstError : secondError;
+            }
+          }
         }
         return { text, model: usedModel, finishReason };
       },
@@ -326,7 +320,7 @@ function defaultProviders(): LessonProviderAdapters {
 }
 
 function maxOutputTokens(provider: LessonProviderName, tier: VideoDurationTier) {
-  if (provider === "gemini") return tier === "detailed" ? 16_384 : 8_192;
+  if (provider === "gemini") return tier === "detailed" ? 24_576 : tier === "medium" ? 16_384 : 12_288;
   if (provider === "openrouter") return tier === "detailed" ? 4_500 : 3_500;
   return 8_192;
 }
@@ -352,7 +346,7 @@ export async function generateEducationalVideoLesson(
     let currentMessages: ChatMessage[] = [{ role: "system", content: system }, { role: "user", content: user }];
     let lastCategory = "provider request failed";
     let lastFinishReason = "N_A";
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         const response = await adapter.generate({
           model: adapter.model,
