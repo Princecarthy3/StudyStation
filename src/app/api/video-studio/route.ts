@@ -142,15 +142,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Sign in to generate educational videos." }, { status: 401 });
   }
 
-  // Render worker is not hosted in production yet.
-  return NextResponse.json(
-    {
-      error: "Video Studio is coming soon. The render worker is not hosted in production yet. Generation is temporarily disabled.",
-      comingSoon: true,
-    },
-    { status: 503 }
-  );
-
   let admin;
   try {
     admin = createAdminClient();
