@@ -269,9 +269,8 @@ export async function dispatchVideoRenderJob(jobId: string): Promise<void> {
     return;
   }
 
-  // Local Node development convenience: automatically spawn a single-job worker if not disabled
+  // Local Node fallback: automatically spawn a single-job worker if not disabled
   const canSpawnLocally =
-    process.env.NODE_ENV === "development" &&
     !process.env.VERCEL &&
     process.env.VIDEO_AUTO_SPAWN_WORKER !== "false";
 

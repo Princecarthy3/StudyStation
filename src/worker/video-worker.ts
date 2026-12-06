@@ -312,6 +312,32 @@ class JobStoreAdapter {
     return res.job;
   }
 
+  async recoverStaleJobs(staleAfterMinutes = 8): Promise<number> {
+    if (!this.admin) return 0;
+    const cutoffIso = new Date(Date.now() - staleAfterMinutes * 60 * 1000).toISOString();
+    const { data: staleRows } = await this.admin
+      .from("video_generations")
+      .select("id")
+      .in("generation_status", ["preparing_scenes", "generating_narration", "rendering", "saving"])
+      .lt("updated_at", cutoffIso)
+      .limit(10);
+
+    if (!staleRows?.length) return 0;
+    const ids = staleRows.map((r) => r.id);
+    await this.admin
+      .from("video_generations")
+      .update({
+        generation_status: "queued",
+        render_progress: 25,
+        worker_id: null,
+        error_message: null,
+        updated_at: new Date().toISOString(),
+      })
+      .in("id", ids);
+    console.warn(`[VideoWorker] Re-queued ${ids.length} stale interrupted job(s).`);
+    return ids.length;
+  }
+
   async updateProgress(
     jobId: string,
     patch: {
@@ -494,6 +520,26 @@ class JobStoreAdapter {
 
         if (doneErr) {
           throw new Error(`Failed completing job: ${doneErr.message}`);
+        }
+
+        // Keep Supabase Storage usage bounded by keeping only the newest 3 MP4s per user
+        try {
+          const { data: userVideoObjects } = await this.admin.storage
+            .from(VIDEO_BUCKET)
+            .list(`${params.job.user_id}/videos`, {
+              limit: 100,
+              sortBy: { column: "created_at", order: "desc" },
+            });
+          const staleMp4Paths = (userVideoObjects ?? [])
+            .filter((item) => item.name.endsWith(".mp4") && item.name !== `${params.job.id}.mp4`)
+            .slice(Math.max(0, MAX_RELAY_VIDEOS_PER_USER - 1))
+            .map((item) => `${params.job.user_id}/videos/${item.name}`);
+
+          if (staleMp4Paths.length > 0) {
+            await this.admin.storage.from(VIDEO_BUCKET).remove(staleMp4Paths);
+          }
+        } catch {
+          /* non-fatal cleanup */
         }
 
         return;
@@ -759,7 +805,7 @@ async function startEphemeralAudioServer(
   };
 }
 
-async function processJob(store: JobStoreAdapter, job: JobRecord): Promise<boolean> {
+async function processJob(store: JobStoreAdapter, job: JobRecord, concurrentCount = 1): Promise<boolean> {
   console.log(`[VideoWorker] Starting job ${job.id} ("${job.title}")`);
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), `studystation-video-${job.id}-`));
   const mp4Path = path.join(tmpDir, `${job.id}.mp4`);
@@ -867,7 +913,7 @@ async function processJob(store: JobStoreAdapter, job: JobRecord): Promise<boole
       timeoutInMilliseconds: 60000,
     });
 
-    const autoConcurrency = os.cpus().length >= 4 ? 2 : 1;
+    const autoConcurrency = concurrentCount > 1 ? 1 : os.cpus().length >= 4 ? 2 : 1;
     const renderConcurrency = Number(process.env.REMOTION_CONCURRENCY || String(autoConcurrency));
     // Native 1280x720 crisp HQ preset: full composition resolution with high JPEG quality (95) & CRF 17
     const renderScale = Number(process.env.REMOTION_RENDER_SCALE || "1");
@@ -1016,7 +1062,8 @@ async function main() {
   let claiming = false;
 
   const launchJob = (job: JobRecord) => {
-    const run = processJob(store, job)
+    const projectedConcurrent = activeJobs.size + 1;
+    const run = processJob(store, job, projectedConcurrent)
       .catch((err) => {
         console.error(`[VideoWorker] Unhandled error in job ${job.id}:`, err);
       }).then(() => undefined)
@@ -1086,10 +1133,14 @@ async function main() {
     });
   }
 
+  await store.recoverStaleJobs().catch(() => undefined);
   await tick();
   setInterval(() => {
     void tick();
   }, POLL_INTERVAL_MS);
+  setInterval(() => {
+    void store.recoverStaleJobs().catch(() => undefined);
+  }, 120_000);
 }
 
 main().catch((err) => {

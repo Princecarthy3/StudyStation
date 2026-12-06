@@ -44,10 +44,10 @@ export async function openRouterChatResult(
     method: "POST",
     headers: headers(),
     body: JSON.stringify({
-      model: options?.model ?? process.env.OPENROUTER_MODEL ?? "google/gemini-3.8-flash",
+      model: options?.model ?? process.env.OPENROUTER_MODEL ?? "google/gemini-2.5-flash-lite",
       messages,
       temperature: options?.temperature ?? 0.25,
-      max_tokens: options?.maxTokens ?? (process.env.OPENROUTER_MAX_TOKENS ? Number(process.env.OPENROUTER_MAX_TOKENS) : 900),
+      max_tokens: options?.maxTokens ?? (process.env.OPENROUTER_MAX_TOKENS ? Number(process.env.OPENROUTER_MAX_TOKENS) : 4096),
       ...(options?.jsonMode === false ? {} : { response_format: { type: "json_object" } }),
     }),
     signal: AbortSignal.timeout(options?.timeoutMs ?? 90_000),
@@ -65,16 +65,16 @@ export async function openRouterChatResult(
       : "";
   return {
     text,
-    model: typeof data.model === "string" ? data.model : options?.model ?? process.env.OPENROUTER_MODEL ?? "google/gemini-3.8-flash",
+    model: typeof data.model === "string" ? data.model : options?.model ?? process.env.OPENROUTER_MODEL ?? "google/gemini-2.5-flash-lite",
     finishReason: data.choices?.[0]?.finish_reason ?? undefined,
   };
 }
 
 export async function openRouterChat(
   messages: Message[],
-  options?: { model?: string; temperature?: number; maxTokens?: number },
+  options?: { model?: string; temperature?: number; maxTokens?: number; jsonMode?: boolean },
 ) {
-  return (await openRouterChatResult(messages, { ...options, jsonMode: false })).text;
+  return (await openRouterChatResult(messages, { ...options, jsonMode: options?.jsonMode ?? true })).text;
 }
 
 export async function openRouterTranscribe(data: string, format: string) {

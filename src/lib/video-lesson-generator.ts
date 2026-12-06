@@ -163,16 +163,113 @@ function buildLessonPrompt(input: GenerateLessonInput): { system: string; user: 
   const tier = DURATION_TIER_CONFIG[input.durationTier];
   const cleanedSource = input.sourceContent ? stripPageNoise(input.sourceContent).slice(0, MAX_SOURCE_CHARS) : "";
   const isSourceBased = input.sourceType === "document" || input.sourceType === "lecture";
-  const system = `You are StudyStation's Principal Educational Systems Architect and University Lecturer. Design a deeply instructive, visually rich animated video lesson storyboard for university students. Teach from intuition through definitions, worked examples, edge cases, and recap. Use varied visual scene types suited to the subject. Ground every claim in supplied source material when present; do not invent unsupported facts. Output only one JSON object matching the supplied schema. Do not use markdown fences or prose outside JSON. Double-escape LaTeX backslashes in JSON strings. Every scene needs a renderable visual payload of the exact type-specific shape described below.\n\nSCENE VISUAL SHAPES:\n${Object.keys(VISUAL_SCHEMAS).map((key) => `${key}: ${JSON.stringify(VISUAL_SCHEMAS[key])}`).join("\n")}`;
-  const parts = [
-    `DURATION TIER: ${tier.label} (${tier.rangeLabel}, ${tier.minScenes}–${tier.maxScenes} scenes; target ${tier.targetSecondsMin}–${tier.targetSecondsMax} seconds).`,
-    `SOURCE MODE: ${isSourceBased ? "Uploaded learning material; strictly ground claims in source" : "Topic-based lesson"}.`,
+
+  const system = `You are StudyStation's Principal Educational Systems Architect and University Lecturer.
+Your mission is to design a deeply instructive, visually rich animated video lesson storyboard that TEACHES concepts step-by-step for university students.
+
+PEDAGOGICAL & ACCURACY RULES:
+1. TEACH, DO NOT MERELY SUMMARIZE: Break concepts down from intuition to formal definitions, visual mental models, worked examples, edge cases, and recap.
+2. SUBJECT-SPECIFIC VISUALS: Pick the best visual layout for each scene from the allowed scene types:
+   - "title_intro": Scene 0 opening title card.
+   - "learning_objectives": Scene 1 clear objectives checklist.
+   - "concept_explanation": Core intuition, formal definition, highlighted takeaways.
+   - "math_equation": Step-by-step LaTeX formulas, derivations, and mathematical rules. Use standard LaTeX (e.g., "R \\subseteq A \\times B", "\\frac{dy}{dx}"). Remember to double-escape backslashes inside JSON strings!
+   - "set_relation_mapping": Two sets (Domain A & Codomain B), elements, directional mapping arrows, ordered pairs, and notation — ideal for sets, relations, functions, discrete math, mappings, graph edges, or bijections.
+   - "flowchart_process": Sequential or branching steps/algorithms/pipelines/metabolic or engineering workflows.
+   - "code_walkthrough": Line-by-line code explanation with highlighted lines, inline annotations, and expected output (for CS/programming/algorithms).
+   - "chart_graph": Quantitative trends, functions, curves, or bar comparisons with axes labels and annotated points.
+   - "labeled_diagram": Visual component breakdown ("cell" | "layered_stack" | "cycle" | "force_vector" | "wave" | "network") with labeled parts and roles for Biology, Physics, Chemistry, Public Health, or System Architecture.
+   - "worked_example": Problem statement, given data, numbered solution steps with math/code, and verified final answer.
+   - "comparison_table": Side-by-side comparison of two concepts, methods, or theorems.
+   - "recap_conclusion": Final synthesis of takeaways, study next steps, and reflection question.
+3. VARIETY & PACING:
+   - Never use the same visual layout 3 times in a row. Match layout to subject matter dynamically.
+   - Target duration tier "${input.durationTier}" (${tier.rangeLabel}, roughly ${tier.targetSecondsMin}–${tier.targetSecondsMax} seconds total).
+   - Generate between ${tier.minScenes} and ${tier.maxScenes} meaningful, non-repetitive scenes.
+   - Every scene's narration should be natural spoken English (${tier.wordsPerSceneMin}–${tier.wordsPerSceneMax} words per content scene) matching its durationSeconds (~142 words/minute).
+   - Never pad duration by repeating the same point. Use deeper intuition, concrete examples, properties, or edge cases when building Medium or Detailed lessons.
+4. SOURCE GROUNDING:
+${
+  isSourceBased
+    ? `   - The student uploaded source material. Ground every fact, definition, theorem, symbol, and example in the supplied source material.
+   - Do NOT invent facts, external claims, statistics, or examples that contradict or are unsupported by the uploaded source.
+   - Ignore slide/page numbering artifacts (never say "Page 1 says" or "Slide 3 shows"). Teach the actual academic subject matter directly.`
+    : `   - Teach the topic thoroughly with accurate university-level rigor, clean notation, accurate formulas, and concrete examples.`
+}
+5. OUTPUT FORMAT:
+   - Return ONE valid JSON object matching the exact schema below. Do NOT include markdown prose outside JSON.`;
+
+  const schemaExample = `{
+  "title": "Clear Educational Video Title",
+  "description": "Concise 1-2 sentence lesson overview",
+  "subject": "e.g. Discrete Mathematics | Computer Science | Biology | Physics | Chemistry | Public Health",
+  "targetAudience": "First-year university students",
+  "introduction": "Spoken welcome and big-picture hook",
+  "learningObjectives": ["Objective 1", "Objective 2", "Objective 3"],
+  "conclusion": "Spoken wrap-up and encouragement",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "type": "title_intro",
+      "title": "Lesson Title",
+      "subtitle": "Course or Subject Subtitle",
+      "onScreenText": ["Key hook line", "Subject area"],
+      "visualDescription": "Animated title card introducing the lesson",
+      "narration": "Spoken intro script...",
+      "durationSeconds": 9,
+      "themeAccent": "lavender",
+      "visual": { "tags": ["Tag 1", "Tag 2"], "courseLabel": "Subject" }
+    },
+    {
+      "id": "scene-2",
+      "type": "learning_objectives",
+      "title": "What You Will Learn",
+      "onScreenText": ["Goal 1", "Goal 2", "Goal 3"],
+      "visualDescription": "Sequential objective checklist",
+      "narration": "Spoken objectives overview...",
+      "durationSeconds": 14,
+      "themeAccent": "teal",
+      "visual": { "objectives": ["Goal 1", "Goal 2", "Goal 3"] }
+    },
+    {
+      "id": "scene-3",
+      "type": "set_relation_mapping | math_equation | concept_explanation | flowchart_process | code_walkthrough | chart_graph | labeled_diagram | worked_example | comparison_table",
+      "title": "Scene Heading",
+      "subtitle": "Optional concise framing",
+      "onScreenText": ["Concise visual point 1", "Concise visual point 2"],
+      "visualDescription": "What appears visually in this scene",
+      "narration": "Natural spoken teaching explanation matching durationSeconds...",
+      "durationSeconds": 24,
+      "highlightCue": "Key takeaway badge shown on screen",
+      "themeAccent": "lavender | teal | amber | rose | sky | emerald",
+      "visual": "Object matching the chosen scene type schema"
+    }
+  ]
+}
+
+EXACT "visual" SCHEMAS BY SCENE TYPE:
+- title_intro: { "tags": string[], "courseLabel": string }
+- learning_objectives: { "objectives": string[] }
+- concept_explanation: { "headline": string, "keyDefinition": string, "bullets": [{ "label": string, "detail": string, "highlight": boolean }], "callout": string }
+- math_equation: { "equations": [{ "latex": string, "label": string, "highlight": boolean }], "steps": [{ "title": string, "latex": string, "explanation": string }], "conclusion": string }
+- set_relation_mapping: { "leftSetName": string, "leftElements": string[], "rightSetName": string, "rightElements": string[], "mappings": [{ "from": string, "to": string, "label": string, "highlight": boolean }], "orderedPairs": string[], "notation": string, "relationRule": string }
+- flowchart_process: { "orientation": "horizontal" | "vertical", "nodes": [{ "id": string, "label": string, "sublabel": string, "kind": "start" | "process" | "decision" | "end" }], "edges": [{ "from": string, "to": string, "label": string }] }
+- code_walkthrough: { "language": string, "filename": string, "codeLines": string[], "highlightedLines": number[], "annotations": [{ "line": number, "note": string }], "outputPreview": string }
+- chart_graph: { "chartType": "line" | "bar" | "function", "xLabel": string, "yLabel": string, "seriesName": string, "points": [{ "x": string, "y": number, "annotation": string }], "formulaNote": string }
+- labeled_diagram: { "diagramTitle": string, "diagramShape": "cell" | "layered_stack" | "cycle" | "force_vector" | "wave" | "network", "parts": [{ "id": string, "label": string, "role": string }] }
+- worked_example: { "problemStatement": string, "given": string[], "steps": [{ "stepNumber": number, "title": string, "mathOrCode": string, "explanation": string }], "finalAnswer": string }
+- comparison_table: { "leftTitle": string, "rightTitle": string, "rows": [{ "aspect": string, "leftValue": string, "rightValue": string }] }
+- recap_conclusion: { "keyTakeaways": string[], "nextSteps": string[], "closingQuestion": string }`;
+
+  const parts: string[] = [
+    `REQUESTED VIDEO DURATION TIER: ${tier.label} (${tier.rangeLabel}; target ${tier.minScenes}–${tier.maxScenes} scenes).`,
+    `SOURCE MODE: ${isSourceBased ? "Uploaded learning material (strictly ground all claims in source)" : "Topic-based lesson"}.`,
     `TOPIC / TITLE: ${input.topicOrTitle}`,
   ];
   if (input.courseContext?.trim()) parts.push(`COURSE CONTEXT: ${input.courseContext.trim()}`);
   if (input.instructions?.trim()) parts.push(`STUDENT LEARNING INSTRUCTIONS: ${input.instructions.trim()}`);
   if (cleanedSource) parts.push(`SOURCE MATERIAL:\n${cleanedSource}`);
-  parts.push(`Return a complete JSON lesson with title, description, subject, targetAudience, introduction, learningObjectives, conclusion, and scenes. Content-scene narration should be roughly ${tier.wordsPerSceneMin}–${tier.wordsPerSceneMax} words. Include a title_intro first and recap_conclusion last. Use the requested scene count and exact visual shape for each scene type.`);
+  parts.push(`DESIGN THE COMPLETE STORYBOARD FOLLOWING THIS SCHEMA (always start with title_intro and end with recap_conclusion):\n${schemaExample}`);
   return { system, user: parts.join("\n\n") };
 }
 
@@ -287,18 +384,22 @@ function buildRepairMessages(input: GenerateLessonInput, raw: string, schema: Re
 
 function defaultProviders(): LessonProviderAdapters {
   const geminiModel = getGeminiStudyModel();
-  const openRouterModel = process.env.VIDEO_LESSON_OPENROUTER_MODEL?.trim() || "google/gemini-3.8-flash";
-  const deepSeekModel = process.env.DEEPSEEK_MODEL?.trim() || "deepseek-flash";
+  const openRouterModel =
+    process.env.VIDEO_LESSON_OPENROUTER_MODEL?.trim() ||
+    process.env.OPENROUTER_STUDY_MODEL?.trim() ||
+    process.env.OPENROUTER_MODEL?.trim() ||
+    "google/gemini-2.5-flash-lite";
+  const deepSeekModel = process.env.DEEPSEEK_MODEL?.trim() || "deepseek-chat";
   return {
     gemini: {
       configured: hasGeminiKey(), model: geminiModel,
-      generate: async ({ messages, model, maxOutputTokens, responseJsonSchema }) => {
+      generate: async ({ messages, model, maxOutputTokens }) => {
         let usedModel = model;
         let finishReason: string | undefined;
         let text: string;
         try {
           text = await geminiChat(messages, {
-            model, temperature: 0.25, maxOutputTokens, responseMimeType: "application/json", responseJsonSchema,
+            model, temperature: 0.25, maxOutputTokens, responseMimeType: "application/json",
             timeoutMs: PROVIDER_TIMEOUT_MS, silentProviderLogs: true,
             onModelUsed: (actual) => { usedModel = actual; },
             onFinishReason: (reason) => { finishReason = reason; },

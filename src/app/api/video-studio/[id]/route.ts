@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generateEducationalVideoLesson } from "@/lib/video-lesson-generator";
 import { normalizeVideoThemeId, type VideoThemeId } from "@/lib/video-themes";
+import { isVideoGenerationEnabled } from "@/lib/video-feature";
 import { DEFAULT_GEMINI_NARRATOR_VOICE, isGeminiNarratorVoice } from "@/lib/video-narrator-voices";
 import {
   VIDEO_BUCKET,
@@ -74,6 +75,12 @@ export async function GET(_request: Request, context: RouteContext) {
 }
 
 export async function POST(request: Request, context: RouteContext) {
+  if (!isVideoGenerationEnabled()) {
+    return NextResponse.json(
+      { error: "Video lesson generation is coming soon and currently inactive." },
+      { status: 503 }
+    );
+  }
   const { id } = await context.params;
   const result = await getOwnedVideo(id);
   if ("response" in result) return result.response;

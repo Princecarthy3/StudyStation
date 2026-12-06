@@ -32,7 +32,7 @@ export async function deepSeekChatResult(
   const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
   if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not configured");
 
-  const model = options?.model ?? (process.env.DEEPSEEK_MODEL?.trim() || "deepseek-flash");
+  const model = options?.model ?? (process.env.DEEPSEEK_MODEL?.trim() || "deepseek-chat");
   const response = await fetch("https://api.deepseek.com/chat/completions", {
     method: "POST",
     headers: {

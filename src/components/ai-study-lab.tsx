@@ -28,6 +28,7 @@ import {
 import type { StudyLabAction, StudyLabOutput } from "@/lib/study-lab-validation";
 import { DURATION_TIER_CONFIG, type VideoDurationTier, type VideoSourceType } from "@/lib/video-storyboard";
 import { VIDEO_THEME_LIST, type VideoThemeId } from "@/lib/video-themes";
+import { isVideoGenerationEnabled } from "@/lib/video-feature";
 import { cleanFlashcardText } from "@/lib/clean-flashcard";
 import {
   DEFAULT_GEMINI_NARRATOR_VOICE,
@@ -306,6 +307,10 @@ export function AiStudyLab({
     setNotice("");
 
     if (action === "video") {
+      if (!isVideoGenerationEnabled()) {
+        setError("Video lesson generation is coming soon and currently inactive.");
+        return;
+      }
       if (videoSourceMode === "topic" && videoTopic.trim().length < 3) {
         setError("Enter a topic or concept (at least 3 characters).");
         return;
@@ -499,7 +504,7 @@ export function AiStudyLab({
                       <span>{actionLabels[item]}</span>
                       {item === "video" && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#eeeaff] px-2 py-0.5 text-[9px] font-black text-[#654cd8]">
-                          <Film className="size-2.5" /> Video Studio
+                          <Film className="size-2.5" /> {isVideoGenerationEnabled() ? "Video Studio" : "Coming soon"}
                         </span>
                       )}
                     </span>
@@ -511,6 +516,28 @@ export function AiStudyLab({
               </div>
 
               {action === "video" ? (
+                !isVideoGenerationEnabled() ? (
+                  <div className="mt-5 rounded-2xl border border-[#e4ddfa] bg-gradient-to-br from-[#faf8ff] via-white to-[#f3efff] p-6 text-center space-y-3">
+                    <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-[#eeeaff] text-[#7259e8]">
+                      <Film className="size-6" />
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-[#eeeaff] px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-[#5e47c4]">
+                      Coming soon · Inactive
+                    </div>
+                    <h3 className="text-base font-black text-[#17132d]">Video lesson generation is coming soon</h3>
+                    <p className="mx-auto max-w-md text-xs leading-5 text-[#6f687c]">
+                      Narrated AI video lessons are temporarily paused while we finalize cloud rendering. Flashcards, practice quizzes, and simplify material remain fully active.
+                    </p>
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex h-10 cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-[#7259e8]/45 px-5 text-xs font-black text-white"
+                    >
+                      <Film className="size-4" />
+                      Generate Video Lesson (Coming Soon)
+                    </button>
+                  </div>
+                ) : (
                 <div className="mt-5 space-y-4">
                   <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#f4f2f8] p-1">
                     {(
@@ -826,6 +853,7 @@ export function AiStudyLab({
                     Completed videos appear in <span className="font-bold text-[#7259e8]">Video Studio</span> where you can watch and download them.
                   </p>
                 </div>
+                )
               ) : sources.length === 0 ? (
                 <div className="mt-5 rounded-2xl border border-dashed border-[#e3deeb] bg-[#fbfaff] px-4 py-7 text-center">
                   <BookOpen className="mx-auto size-6 text-[#9c91c2]" />

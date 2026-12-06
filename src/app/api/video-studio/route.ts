@@ -23,6 +23,7 @@ import {
   serializeVideoGeneration,
   type VideoGenerationRow,
 } from "@/lib/video-studio-server";
+import { isVideoGenerationEnabled } from "@/lib/video-feature";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -128,6 +129,12 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (!isVideoGenerationEnabled()) {
+    return NextResponse.json(
+      { error: "Video lesson generation is coming soon and currently inactive." },
+      { status: 503 }
+    );
+  }
   let supabase;
   try {
     supabase = await createClient();

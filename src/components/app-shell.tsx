@@ -77,6 +77,7 @@ import {
   Zap,
 } from "lucide-react";
 import { Brand } from "@/components/brand";
+import { isVideoGenerationEnabled } from "@/lib/video-feature";
 import { SleekLoader } from "@/components/sleek-loader";
 import { PdfPageViewer } from "@/components/pdf-page-viewer";
 import { ProfileSettings } from "@/components/profile-settings";
@@ -1425,7 +1426,7 @@ export function AppShell({
               >
                 <item.icon className={`size-[17px] ${view === item.id ? "text-[#a794ff]" : ""}`} />
                 {item.label}
-                {item.id === "video-studio" && (
+                {item.id === "video-studio" && !isVideoGenerationEnabled() && (
                   <span className="ml-auto rounded-full bg-[#7259e8]/35 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wide text-[#d4cbff]">
                     Soon
                   </span>
