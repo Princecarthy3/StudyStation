@@ -1425,6 +1425,11 @@ export function AppShell({
               >
                 <item.icon className={`size-[17px] ${view === item.id ? "text-[#a794ff]" : ""}`} />
                 {item.label}
+                {item.id === "video-studio" && (
+                  <span className="ml-auto rounded-full bg-[#7259e8]/35 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wide text-[#d4cbff]">
+                    Soon
+                  </span>
+                )}
                 {item.id === "assistant" && <Sparkles className="ml-auto size-3 text-[#ffd768]" />}
               </button>
             </div>

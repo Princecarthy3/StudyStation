@@ -73,7 +73,7 @@ const actionDescriptions: Record<LabAction, string> = {
   flashcards: "Create active-recall cards from the key ideas.",
   quiz: "Build a multiple-choice practice quiz with explanations.",
   simplify: "Rephrase a challenging passage in simpler language.",
-  video: "Generate an animated, narrated video lesson sent to Video Studio.",
+  video: "Animated narrated video lessons — Video Studio is coming soon (render worker not hosted yet).",
 };
 
 const initialActions: LabAction[] = ["flashcards", "quiz", "simplify", "video"];
@@ -242,6 +242,13 @@ export function AiStudyLab({
     setNotice("");
 
     if (action === "video") {
+      setError("Video Studio is coming soon. The render worker is not hosted in production yet.");
+      setNotice("Use quizzes, flashcards, and notes in AI Study Lab for now.");
+      return;
+    }
+
+    if (action === "video_disabled_placeholder") {
+      // kept so structure below is untouched until fully removed
       if (videoSourceMode === "topic" && videoTopic.trim().length < 3) {
         setError("Enter a topic or concept (at least 3 characters).");
         return;
@@ -694,24 +701,15 @@ export function AiStudyLab({
 
                   <button
                     type="button"
-                    disabled={generating}
+                    disabled
                     onClick={() => void generate()}
-                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7259e8] to-[#8f77ff] text-xs font-black text-white shadow-[0_10px_24px_rgba(114,89,232,0.28)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7259e8] to-[#8f77ff] text-xs font-black text-white shadow-[0_10px_24px_rgba(114,89,232,0.28)] opacity-70"
                   >
-                    {generating ? (
-                      <>
-                        <LoaderCircle className="size-4 animate-spin" />
-                        Analysing & Creating Lesson...
-                      </>
-                    ) : (
-                      <>
-                        <Film className="size-4" />
-                        Generate Video Lesson
-                      </>
-                    )}
+                    <Film className="size-4" />
+                    Coming soon
                   </button>
                   <p className="text-center text-[10px] text-[#8a8494]">
-                    Completed videos appear in <span className="font-bold text-[#7259e8]">Video Studio</span> where you can watch and download them.
+                    Video Studio is <span className="font-bold text-[#7259e8]">coming soon</span> — the production render worker is not hosted yet.
                   </p>
                 </div>
               ) : sources.length === 0 ? (

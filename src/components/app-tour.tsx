@@ -54,14 +54,14 @@ const TOUR_STEPS: TourStep[] = [
     target: "study-lab",
     view: "study-lab",
     title: "AI Study Lab",
-    body: "Generate flashcards, quizzes, simplified notes, or choose a slide theme to create narrated HD AI video lessons.",
+    body: "Generate flashcards, quizzes, and simplified notes from your lectures. Video lessons are coming soon.",
   },
   {
     id: "video-studio",
     target: "video-studio",
     view: "video-studio",
     title: "Video Studio",
-    body: "Watch, replay, and download your generated study videos—saved locally on your device for crisp, instant playback.",
+    body: "Coming soon — narrated lesson videos will play here once the render worker is hosted in production.",
   },
   {
     id: "groups",
