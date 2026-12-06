@@ -26,7 +26,8 @@ if (existsSync(envLocalPath)) {
 
 const VIDEO_BUCKET = "video-studio";
 const WORKER_ID = `remotion-worker-${os.hostname()}-${process.pid}`;
-const POLL_INTERVAL_MS = 4000;
+const POLL_INTERVAL_MS = 1500;
+const MAX_CONCURRENT_JOBS = Math.max(1, Number(process.env.VIDEO_WORKER_CONCURRENCY || "3"));
 const MAX_RELAY_VIDEOS_PER_USER = 3;
 const execFileAsync = promisify(execFile);
 
@@ -103,6 +104,7 @@ type JobRecord = {
 let cachedServeUrl: string | null = null;
 let browserReady = false;
 let resolvedBrowserExecutable: string | undefined = undefined;
+let envWarmupPromise: Promise<{ serveUrl: string; browserExecutable?: string }> | null = null;
 
 function detectSystemBrowserExecutable(): string | undefined {
   const configured = process.env.REMOTION_BROWSER_EXECUTABLE?.trim();
@@ -136,48 +138,64 @@ async function ensureRenderingEnvironment(): Promise<{
   serveUrl: string;
   browserExecutable?: string;
 }> {
-  if (!browserReady) {
-    const customExe = detectSystemBrowserExecutable();
-    try {
-      await ensureBrowser();
-      browserReady = true;
-    } catch (err) {
-      if (customExe) {
-        console.warn(
-          `[VideoWorker] Remotion browser download unavailable (${err instanceof Error ? err.message : String(err)}); using system browser: ${customExe}`
-        );
-        resolvedBrowserExecutable = customExe;
+  if (browserReady && cachedServeUrl) {
+    return { serveUrl: cachedServeUrl, browserExecutable: resolvedBrowserExecutable };
+  }
+
+  if (envWarmupPromise) {
+    return envWarmupPromise;
+  }
+
+  envWarmupPromise = (async () => {
+    if (!browserReady) {
+      const customExe = detectSystemBrowserExecutable();
+      try {
+        await ensureBrowser();
         browserReady = true;
-      } else {
-        throw err;
+      } catch (err) {
+        if (customExe) {
+          console.warn(
+            `[VideoWorker] Remotion browser download unavailable (${err instanceof Error ? err.message : String(err)}); using system browser: ${customExe}`
+          );
+          resolvedBrowserExecutable = customExe;
+          browserReady = true;
+        } else {
+          throw err;
+        }
+      }
+      if (!resolvedBrowserExecutable && process.env.REMOTION_BROWSER_EXECUTABLE?.trim()) {
+        resolvedBrowserExecutable = process.env.REMOTION_BROWSER_EXECUTABLE.trim();
       }
     }
-    if (!resolvedBrowserExecutable && process.env.REMOTION_BROWSER_EXECUTABLE?.trim()) {
-      resolvedBrowserExecutable = process.env.REMOTION_BROWSER_EXECUTABLE.trim();
-    }
-  }
 
-  if (!cachedServeUrl) {
-    const entryPoint = path.resolve(process.cwd(), "src", "remotion", "index.ts");
-    console.log(`[VideoWorker] Bundling Remotion entry point: ${entryPoint}`);
-    cachedServeUrl = await bundle({
-      entryPoint,
-      webpackOverride: (config) => ({
-        ...config,
-        cache: false,
-        resolve: {
-          ...config.resolve,
-          alias: {
-            ...(config.resolve?.alias ?? {}),
-            "@": path.resolve(process.cwd(), "src"),
+    if (!cachedServeUrl) {
+      const entryPoint = path.resolve(process.cwd(), "src", "remotion", "index.ts");
+      console.log(`[VideoWorker] Bundling Remotion entry point: ${entryPoint}`);
+      cachedServeUrl = await bundle({
+        entryPoint,
+        webpackOverride: (config) => ({
+          ...config,
+          cache: false,
+          resolve: {
+            ...config.resolve,
+            alias: {
+              ...(config.resolve?.alias ?? {}),
+              "@": path.resolve(process.cwd(), "src"),
+            },
           },
-        },
-      }),
-    });
-    console.log(`[VideoWorker] Remotion bundle ready.`);
-  }
+        }),
+      });
+      console.log(`[VideoWorker] Remotion bundle ready.`);
+    }
 
-  return { serveUrl: cachedServeUrl, browserExecutable: resolvedBrowserExecutable };
+    return { serveUrl: cachedServeUrl, browserExecutable: resolvedBrowserExecutable };
+  })();
+
+  try {
+    return await envWarmupPromise;
+  } finally {
+    envWarmupPromise = null;
+  }
 }
 
 function getDirectSupabaseAdmin(): SupabaseClient | null {
@@ -833,27 +851,45 @@ async function main() {
     return;
   }
 
-  console.log(`[VideoWorker] Listening for queued StudyStation video jobs (${WORKER_ID})...`);
+  console.log(
+    `[VideoWorker] Listening for queued StudyStation video jobs (${WORKER_ID}, max ${MAX_CONCURRENT_JOBS} parallel renders)...`
+  );
   // Warm Remotion bundle once at startup so the first user video job doesn't wait on Webpack bundling.
   void ensureRenderingEnvironment().catch((err) => {
     console.warn("[VideoWorker] Background bundle warmup skipped:", err instanceof Error ? err.message : String(err));
   });
 
-  let processing = false;
+  const activeJobs = new Map<string, Promise<void>>();
+  let claiming = false;
+
+  const launchJob = (job: JobRecord) => {
+    const run = processJob(store, job)
+      .catch((err) => {
+        console.error(`[VideoWorker] Unhandled error in job ${job.id}:`, err);
+      })
+      .finally(() => {
+        activeJobs.delete(job.id);
+        // Immediately check if another queued job was waiting for a slot
+        void tick();
+      });
+    activeJobs.set(job.id, run);
+  };
+
   const tick = async (targetJobId?: string) => {
-    if (processing) return;
-    processing = true;
+    if (claiming) return;
+    claiming = true;
     try {
-      while (true) {
+      while (activeJobs.size < MAX_CONCURRENT_JOBS) {
         const job = await store.claimNextJob(targetJobId);
         targetJobId = undefined;
         if (!job) break;
-        await processJob(store, job);
+        if (activeJobs.has(job.id)) continue;
+        launchJob(job);
       }
     } catch (err) {
       console.error("[VideoWorker] Poll error:", err instanceof Error ? err.message : String(err));
     } finally {
-      processing = false;
+      claiming = false;
     }
   };
 
