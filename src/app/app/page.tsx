@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
+import { SleekLoader } from "@/components/sleek-loader";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { AuthLayout } from "@/app/auth/auth-layout";
@@ -20,7 +21,7 @@ export const dynamic = "force-dynamic";
 
 export default function WorkspacePage() {
   return (
-    <Suspense fallback={<div className="grid min-h-screen place-items-center bg-[#f7f6fb] text-sm font-bold text-[#7259e8]">Opening your study space…</div>}>
+    <Suspense fallback={<SleekLoader label="Opening your study space…" />}>
       <ProtectedWorkspace />
     </Suspense>
   );

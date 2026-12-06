@@ -77,6 +77,7 @@ import {
   Zap,
 } from "lucide-react";
 import { Brand } from "@/components/brand";
+import { SleekLoader } from "@/components/sleek-loader";
 import { PdfPageViewer } from "@/components/pdf-page-viewer";
 import { ProfileSettings } from "@/components/profile-settings";
 import { useTheme } from "@/components/theme-provider";
@@ -384,6 +385,16 @@ export function AppShell({
   const [processing, setProcessing] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [autoOpenLectureId, setAutoOpenLectureId] = useState<string | null>(null);
+  const [launchSplash, setLaunchSplash] = useState<"visible" | "fading" | "done">("visible");
+
+  useEffect(() => {
+    const fadeTimer = window.setTimeout(() => setLaunchSplash("fading"), 780);
+    const doneTimer = window.setTimeout(() => setLaunchSplash("done"), 1150);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(doneTimer);
+    };
+  }, []);
   const [videoStudioFocusId, setVideoStudioFocusId] = useState<string | null>(null);
   const [studyLabInitialAction, setStudyLabInitialAction] = useState<"flashcards" | "quiz" | "simplify" | "video" | null>(null);
   const clearAutoOpenLecture = useCallback(() => setAutoOpenLectureId(null), []);
@@ -1343,6 +1354,15 @@ export function AppShell({
 
   return (
     <div className="workspace-shell min-h-screen overflow-x-clip bg-[#f7f6fb] text-[#17132d]">
+      {launchSplash !== "done" && (
+        <div
+          className={`fixed inset-0 z-[200] transition-opacity duration-300 ${
+            launchSplash === "fading" ? "pointer-events-none opacity-0" : "opacity-100"
+          }`}
+        >
+          <SleekLoader label="Preparing your study space…" />
+        </div>
+      )}
       <UsageTracker view={view} />
       <NetworkStatusBanner />
       {sidebarOpen && (
