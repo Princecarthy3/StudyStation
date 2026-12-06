@@ -1,6 +1,7 @@
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadBucketCommand,
   HeadObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -12,25 +13,131 @@ export const R2_PATH_PREFIX = "r2://";
 export function getR2BucketName(): string {
   return process.env.R2_BUCKET_NAME?.trim() || "studystation-videos";
 }
-let r2Client: S3Client | null = null;
 
-export function getR2Client(): S3Client {
+function normalizeR2Endpoint(rawEndpoint: string | undefined, accountId: string | undefined): string {
+  const trimmed = rawEndpoint?.trim();
+  if (trimmed) {
+    try {
+      return new URL(trimmed).origin;
+    } catch {
+      return trimmed.replace(/\/+$/, "");
+    }
+  }
+  return accountId ? `https://${accountId}.r2.cloudflarestorage.com` : "";
+}
+
+function buildCandidateR2Endpoints(primaryEndpoint: string, accountId: string | undefined): string[] {
+  const candidates: string[] = [primaryEndpoint];
+  const hostMatch = primaryEndpoint.match(/^https:\/\/([a-z0-9-]+?)(?:\.(us|eu|fedramp))?\.r2\.cloudflarestorage\.com$/i);
+  const resolvedAccountId = accountId || hostMatch?.[1];
+  if (!resolvedAccountId) return candidates;
+
+  const standardAndJurisdictional = [
+    `https://${resolvedAccountId}.r2.cloudflarestorage.com`,
+    `https://${resolvedAccountId}.us.r2.cloudflarestorage.com`,
+    `https://${resolvedAccountId}.eu.r2.cloudflarestorage.com`,
+  ];
+  for (const ep of standardAndJurisdictional) {
+    if (!candidates.includes(ep)) candidates.push(ep);
+  }
+  return candidates;
+}
+
+function isBucketNotFoundError(err: unknown): boolean {
+  const e = err as {
+    name?: string;
+    Code?: string;
+    message?: string;
+    $metadata?: { httpStatusCode?: number };
+  };
+  return (
+    e?.Code === "NoSuchBucket" ||
+    e?.name === "NotFound" ||
+    e?.name === "NoSuchBucket" ||
+    e?.$metadata?.httpStatusCode === 404 ||
+    Boolean(e?.message?.toLowerCase().includes("specified bucket does not exist"))
+  );
+}
+
+let r2Client: S3Client | null = null;
+let r2ClientCacheKey = "";
+let resolvedR2ClientPromise: Promise<S3Client> | null = null;
+let resolvedR2CacheKey = "";
+
+function getR2Config() {
   const accountId = process.env.R2_ACCOUNT_ID?.trim();
-  const endpoint = process.env.R2_ENDPOINT?.trim() ||
-    (accountId ? `https://${accountId}.r2.cloudflarestorage.com` : "");
+  const endpoint = normalizeR2Endpoint(process.env.R2_ENDPOINT, accountId);
   const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim();
   const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim();
+  const region = process.env.R2_REGION?.trim() || "auto";
+  const bucket = getR2BucketName();
   if (!endpoint || !accessKeyId || !secretAccessKey) {
     throw new Error("R2 configuration is incomplete. Set R2_ACCOUNT_ID (or R2_ENDPOINT), R2_ACCESS_KEY_ID, and R2_SECRET_ACCESS_KEY.");
   }
-  if (!r2Client) {
-    r2Client = new S3Client({
-      endpoint,
-      region: process.env.R2_REGION?.trim() || "auto",
-      credentials: { accessKeyId, secretAccessKey },
-    });
+  return { accountId, endpoint, accessKeyId, secretAccessKey, region, bucket };
+}
+
+function createS3ClientForEndpoint(endpoint: string, region: string, accessKeyId: string, secretAccessKey: string): S3Client {
+  return new S3Client({
+    endpoint,
+    region,
+    credentials: { accessKeyId, secretAccessKey },
+  });
+}
+
+export function getR2Client(): S3Client {
+  const { endpoint, accessKeyId, secretAccessKey, region, bucket } = getR2Config();
+  const cacheKey = `${endpoint}|${region}|${bucket}|${accessKeyId}`;
+  if (!r2Client || r2ClientCacheKey !== cacheKey) {
+    r2Client = createS3ClientForEndpoint(endpoint, region, accessKeyId, secretAccessKey);
+    r2ClientCacheKey = cacheKey;
   }
   return r2Client;
+}
+
+async function resolveR2Client(): Promise<S3Client> {
+  const { accountId, endpoint, accessKeyId, secretAccessKey, region, bucket } = getR2Config();
+  const cacheKey = `${endpoint}|${region}|${bucket}|${accessKeyId}`;
+  if (resolvedR2ClientPromise && resolvedR2CacheKey === cacheKey) {
+    return resolvedR2ClientPromise;
+  }
+
+  resolvedR2CacheKey = cacheKey;
+  resolvedR2ClientPromise = (async () => {
+    const candidates = buildCandidateR2Endpoints(endpoint, accountId);
+    let lastNotFoundErr: unknown = null;
+
+    for (const candidate of candidates) {
+      const client = createS3ClientForEndpoint(candidate, region, accessKeyId, secretAccessKey);
+      try {
+        await client.send(new HeadBucketCommand({ Bucket: bucket }));
+        if (candidate !== endpoint) {
+          console.warn(
+            `[R2] Bucket "${bucket}" was not found at ${endpoint}; resolved working endpoint ${candidate}.`
+          );
+        }
+        r2Client = client;
+        r2ClientCacheKey = cacheKey;
+        return client;
+      } catch (err) {
+        if (isBucketNotFoundError(err)) {
+          lastNotFoundErr = err;
+          continue;
+        }
+        // For non-404 errors (transient network timeout, etc.), fall back to primary client on retry.
+        resolvedR2ClientPromise = null;
+        throw err;
+      }
+    }
+
+    resolvedR2ClientPromise = null;
+    const detail = lastNotFoundErr instanceof Error ? ` (${lastNotFoundErr.message})` : "";
+    throw new Error(
+      `R2 bucket "${bucket}" was not found at ${candidates.join(", ")}. Verify R2_BUCKET_NAME and R2_ENDPOINT jurisdiction${detail}.`
+    );
+  })();
+
+  return resolvedR2ClientPromise;
 }
 
 export function validateR2ObjectKey(key: string): string {
@@ -69,8 +176,9 @@ export async function uploadR2Object({
   body: Buffer | Uint8Array | Readable;
   contentType?: string;
 }): Promise<void> {
+  const client = await resolveR2Client();
   await new Upload({
-    client: getR2Client(),
+    client,
     params: {
       Bucket: getR2BucketName(),
       Key: validateR2ObjectKey(key),
@@ -95,8 +203,9 @@ export async function createR2DownloadUrl({
   expiresIn?: number;
 }): Promise<string> {
   const safeFilename = (filename || key.split("/").pop() || "video.mp4").replace(/["\\]/g, "_");
+  const client = await resolveR2Client();
   return getSignedUrl(
-    getR2Client(),
+    client,
     new GetObjectCommand({
       Bucket: getR2BucketName(),
       Key: validateR2ObjectKey(key),
@@ -108,21 +217,24 @@ export async function createR2DownloadUrl({
 }
 
 export async function createR2HeadUrl(key: string, expiresIn = 300): Promise<string> {
+  const client = await resolveR2Client();
   return getSignedUrl(
-    getR2Client(),
+    client,
     new HeadObjectCommand({ Bucket: getR2BucketName(), Key: validateR2ObjectKey(key) }),
     { expiresIn }
   );
 }
 
 export async function headR2Object(key: string) {
-  return getR2Client().send(
+  const client = await resolveR2Client();
+  return client.send(
     new HeadObjectCommand({ Bucket: getR2BucketName(), Key: validateR2ObjectKey(key) })
   );
 }
 
 export async function getR2ObjectStream(key: string) {
-  const result = await getR2Client().send(
+  const client = await resolveR2Client();
+  const result = await client.send(
     new GetObjectCommand({ Bucket: getR2BucketName(), Key: validateR2ObjectKey(key) })
   );
   if (!result.Body) throw new Error("R2 returned an empty object body.");
@@ -130,7 +242,8 @@ export async function getR2ObjectStream(key: string) {
 }
 
 export async function deleteR2Object(key: string): Promise<void> {
-  await getR2Client().send(
+  const client = await resolveR2Client();
+  await client.send(
     new DeleteObjectCommand({ Bucket: getR2BucketName(), Key: validateR2ObjectKey(key) })
   );
 }
