@@ -4,10 +4,16 @@ import os from "os";
 import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
+import {
+  DEFAULT_GEMINI_NARRATOR_VOICE,
+  isGeminiNarratorVoice,
+  type GeminiNarratorVoice,
+} from "@/lib/video-narrator-voices";
 
 const execFileAsync = promisify(execFile);
 
 export type TtsProviderKind = "google" | "gemini" | "openai" | "system" | "none";
+export { DEFAULT_GEMINI_NARRATOR_VOICE, isGeminiNarratorVoice, type GeminiNarratorVoice };
 
 export type TtsConfig = {
   provider: TtsProviderKind;
@@ -70,13 +76,17 @@ export function cleanTextForSpeech(raw: string): string {
     .slice(0, 4500);
 }
 
-export function getVideoTtsConfig(): TtsConfig {
+export function getVideoTtsConfig(voiceOverride?: string): TtsConfig {
   const explicitProvider = process.env.VIDEO_TTS_PROVIDER?.trim().toLowerCase();
   const googleKey =
     process.env.GOOGLE_TTS_API_KEY?.trim() ||
     process.env.GOOGLE_CLOUD_TTS_API_KEY?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
+  const selectedGeminiVoice = isGeminiNarratorVoice(voiceOverride) && Boolean(geminiKey);
+  const nonGeminiVoiceOverride = voiceOverride && !isGeminiNarratorVoice(voiceOverride)
+    ? voiceOverride
+    : undefined;
 
   if (explicitProvider === "none" || explicitProvider === "off" || explicitProvider === "disabled") {
     return {
@@ -91,21 +101,21 @@ export function getVideoTtsConfig(): TtsConfig {
     return {
       provider: "system",
       configured: true,
-      voiceName: process.env.VIDEO_TTS_VOICE?.trim() || "Microsoft Zira Desktop",
+      voiceName: nonGeminiVoiceOverride || process.env.VIDEO_TTS_VOICE?.trim() || "Microsoft Zira Desktop",
       languageCode: "en-US",
     };
   }
 
-  if ((explicitProvider === "google" || !explicitProvider) && googleKey) {
+  if (!selectedGeminiVoice && (explicitProvider === "google" || !explicitProvider) && googleKey) {
     return {
       provider: "google",
       configured: true,
-      voiceName: process.env.VIDEO_TTS_VOICE?.trim() || "en-US-Neural2-F",
+      voiceName: nonGeminiVoiceOverride || process.env.VIDEO_TTS_VOICE?.trim() || "en-US-Neural2-F",
       languageCode: process.env.VIDEO_TTS_LANGUAGE?.trim() || "en-US",
     };
   }
 
-  if ((explicitProvider === "gemini" || !explicitProvider) && geminiKey) {
+  if ((explicitProvider === "gemini" || !explicitProvider || selectedGeminiVoice) && geminiKey) {
     // If all Gemini TTS models are in quota cooldown and Windows Speech is available, report fast local fallback
     const allCoolingDown = GEMINI_TTS_MODELS.every((m) => isModelCoolingDown(m));
     if (allCoolingDown && canUseWindowsSpeech()) {
@@ -119,7 +129,7 @@ export function getVideoTtsConfig(): TtsConfig {
     return {
       provider: "gemini",
       configured: true,
-      voiceName: process.env.VIDEO_TTS_VOICE?.trim() || "Kore",
+      voiceName: voiceOverride || process.env.VIDEO_TTS_VOICE?.trim() || DEFAULT_GEMINI_NARRATOR_VOICE,
       languageCode: process.env.VIDEO_TTS_LANGUAGE?.trim() || "en-US",
     };
   }
@@ -128,7 +138,7 @@ export function getVideoTtsConfig(): TtsConfig {
     return {
       provider: "openai",
       configured: true,
-      voiceName: process.env.VIDEO_TTS_VOICE?.trim() || "nova",
+      voiceName: nonGeminiVoiceOverride || process.env.VIDEO_TTS_VOICE?.trim() || "nova",
       languageCode: "en-US",
     };
   }
@@ -137,7 +147,7 @@ export function getVideoTtsConfig(): TtsConfig {
     return {
       provider: "system",
       configured: true,
-      voiceName: process.env.VIDEO_TTS_VOICE?.trim() || "Microsoft Zira Desktop",
+      voiceName: nonGeminiVoiceOverride || process.env.VIDEO_TTS_VOICE?.trim() || "Microsoft Zira Desktop",
       languageCode: "en-US",
     };
   }
@@ -428,7 +438,7 @@ async function synthesizeWithGeminiTts(text: string, config: TtsConfig): Promise
     throw new Error("All Gemini TTS models are cooling down after quota limits.");
   }
 
-  const voiceName = config.voiceName || "Kore";
+  const voiceName = config.voiceName || DEFAULT_GEMINI_NARRATOR_VOICE;
   const errors: string[] = [];
 
   for (const model of candidates) {
@@ -614,14 +624,15 @@ export type SceneNarrationResult = {
  *    ALL scenes to the consistent local voice (or vice versa) so the voice never changes mid-video.
  */
 export async function synthesizeBatchSceneNarrations(
-  narrationTexts: string[]
+  narrationTexts: string[],
+  voiceOverride?: string
 ): Promise<SceneNarrationResult[]> {
   const cleaned = narrationTexts.map((t) => cleanTextForSpeech(t));
   const hashes = cleaned.map((text) =>
     crypto.createHash("sha256").update(text).digest("hex").slice(0, 16)
   );
   const results: SceneNarrationResult[] = hashes.map((hash) => ({ audio: null, hash }));
-  const config = getVideoTtsConfig();
+  const config = getVideoTtsConfig(voiceOverride);
 
   if (!config.configured || config.provider === "none") {
     return results;
@@ -651,7 +662,7 @@ export async function synthesizeBatchSceneNarrations(
 
   let lockedGeminiModel: string | null = null;
   let allLockedSucceeded = true;
-  const lockedVoice = config.voiceName || "Kore";
+  const lockedVoice = config.voiceName || DEFAULT_GEMINI_NARRATOR_VOICE;
 
   for (const item of nonEmptyIndices) {
     try {
@@ -728,4 +739,19 @@ export async function synthesizeSceneNarration(
 ): Promise<SceneNarrationResult> {
   const [res] = await synthesizeBatchSceneNarrations([narrationText]);
   return res ?? { audio: null, hash: "" };
+}
+
+export async function synthesizeGeminiNarratorPreview(
+  voiceName: GeminiNarratorVoice
+): Promise<SynthesizedAudio> {
+  const text = cleanTextForSpeech(
+    "Welcome to StudyStation. In this lesson, we will explore an important concept step by step."
+  );
+  const audio = await synthesizeWithGeminiTts(text, {
+    provider: "gemini",
+    configured: true,
+    voiceName,
+    languageCode: "en-US",
+  });
+  return audio;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Monitor, Check, ExternalLink, HardDrive, LayoutGrid, Power, Volume2 } from "lucide-react";
 import { WindowsCompanionClient } from "@/lib/windows-companion-client";
 
@@ -8,6 +8,10 @@ interface RunOnOsLoginAPI {
   getState: () => Promise<string>;
   set: (options: { mode: string }) => Promise<void>;
 }
+
+const subscribeToNothing = () => () => {};
+const getClientReadySnapshot = () => true;
+const getServerReadySnapshot = () => false;
 
 export function WindowsIntegrationSettings() {
   const [startupEnabled, setStartupEnabled] = useState(false);
@@ -21,18 +25,14 @@ export function WindowsIntegrationSettings() {
   const [companionChecking, setCompanionChecking] = useState(true);
   const [isWindowsOS] = useState(() => typeof window !== "undefined" && /Win/i.test(navigator.userAgent || navigator.platform));
 
-  const [isStandaloneApp, setIsStandaloneApp] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(
+    subscribeToNothing,
+    getClientReadySnapshot,
+    getServerReadySnapshot
+  );
 
   useEffect(() => {
-    setMounted(true);
     if (typeof window === "undefined") return;
-
-    // Check if launched as installed PWA / standalone MSIX app
-    const isStandalone = window.matchMedia("(display-mode: standalone)").matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
-      document.referrer.includes("android-app://");
-    setIsStandaloneApp(isStandalone);
 
     // Check navigator.runOnOsLogin state
     const nav = navigator as unknown as { runOnOsLogin?: RunOnOsLoginAPI };

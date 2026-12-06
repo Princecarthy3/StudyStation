@@ -1,3 +1,11 @@
+import {
+  createFilebaseStoragePath,
+  deleteFilebaseObject,
+  FILEBASE_BUCKET,
+  getFilebaseClient,
+} from "@/lib/filebase";
+import { createR2StoragePath, deleteR2Object, uploadR2Object } from "@/lib/r2";
+import { getVideoStorageProvider } from "@/lib/video-storage-provider";
 import "dotenv/config";
 import dotenv from "dotenv";
 import fs from "fs/promises";
@@ -9,6 +17,8 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import { existsSync } from "fs";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { Upload } from "@aws-sdk/lib-storage";
+import { createReadStream } from "fs";
 import { bundle } from "@remotion/bundler";
 import { ensureBrowser, renderMedia, renderStill, selectComposition } from "@remotion/renderer";
 import {
@@ -59,23 +69,23 @@ async function normalizeMp4ForMobile(mp4Path: string, hasAudio: boolean): Promis
   const tempFastPath = `${mp4Path}.faststart.mp4`;
   const args = hasAudio
     ? [
-        "-y",
-        "-i",
-        mp4Path,
-        "-c:v",
-        "copy",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "128k",
-        "-ac",
-        "2",
-        "-ar",
-        "44100",
-        "-movflags",
-        "+faststart",
-        tempFastPath,
-      ]
+      "-y",
+      "-i",
+      mp4Path,
+      "-c:v",
+      "copy",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "128k",
+      "-ac",
+      "2",
+      "-ar",
+      "44100",
+      "-movflags",
+      "+faststart",
+      tempFastPath,
+    ]
     : ["-y", "-i", mp4Path, "-c", "copy", "-movflags", "+faststart", tempFastPath];
 
   try {
@@ -115,21 +125,21 @@ function detectSystemBrowserExecutable(): string | undefined {
   const candidates =
     process.platform === "win32"
       ? [
-          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-          "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-          "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-          "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-        ]
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+      ]
       : process.platform === "darwin"
         ? [
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-          ]
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+          "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        ]
         : [
-            "/usr/bin/google-chrome",
-            "/usr/bin/chromium",
-            "/usr/bin/chromium-browser",
-          ];
+          "/usr/bin/google-chrome",
+          "/usr/bin/chromium",
+          "/usr/bin/chromium-browser",
+        ];
 
   return candidates.find((p) => existsSync(p));
 }
@@ -333,6 +343,7 @@ class JobStoreAdapter {
     });
   }
 
+
   async uploadArtifactsAndComplete(params: {
     job: JobRecord;
     mp4Path: string;
@@ -341,30 +352,36 @@ class JobStoreAdapter {
     cleanStoryboard: VideoStoryboard;
     audioManifest: Record<string, unknown>;
   }): Promise<void> {
-    const mp4Buffer = await fs.readFile(params.mp4Path);
     const thumbBuffer = await fs.readFile(params.thumbPath);
-    const storageMode =
-      process.env.VIDEO_STORAGE_MODE?.trim().toLowerCase() === "local-only"
-        ? "local-only"
-        : "relay";
 
-    if (this.admin && storageMode === "local-only") {
+    const storageMode = getVideoStorageProvider();
+
+    // ---------------------------------------------------------
+    // LOCAL CACHE MODE: Preserve existing local development flow
+    // ---------------------------------------------------------
+    if (this.admin && storageMode === "device-cache") {
       const safeUserId = params.job.user_id.replace(/[^a-zA-Z0-9_-]/g, "");
       const safeJobId = params.job.id.replace(/[^a-zA-Z0-9_-]/g, "");
-      const cacheDir = path.join(os.tmpdir(), "studystation-video-cache", safeUserId);
+      const cacheDir = path.join(
+        os.tmpdir(),
+        "studystation-video-cache",
+        safeUserId
+      );
+
       await fs.mkdir(cacheDir, { recursive: true });
 
       const cachedMp4Path = path.join(cacheDir, `${safeJobId}.mp4`);
       const cachedThumbPath = path.join(cacheDir, `${safeJobId}.png`);
+
       await Promise.all([
         fs.copyFile(params.mp4Path, cachedMp4Path),
         fs.copyFile(params.thumbPath, cachedThumbPath),
       ]);
 
-      // Keep only the 6 newest temp renders per user so server temp disk never fills up
       try {
         const entries = await fs.readdir(cacheDir);
         const mp4Files = entries.filter((f) => f.endsWith(".mp4"));
+
         if (mp4Files.length > 6) {
           const stats = await Promise.all(
             mp4Files.map(async (f) => ({
@@ -372,17 +389,24 @@ class JobStoreAdapter {
               mtime: (await fs.stat(path.join(cacheDir, f))).mtimeMs,
             }))
           );
+
           stats.sort((a, b) => b.mtime - a.mtime);
+
           for (const stale of stats.slice(6)) {
             const base = stale.f.replace(/\.mp4$/, "");
+
             await Promise.all([
-              fs.rm(path.join(cacheDir, `${base}.mp4`), { force: true }).catch(() => undefined),
-              fs.rm(path.join(cacheDir, `${base}.png`), { force: true }).catch(() => undefined),
+              fs.rm(path.join(cacheDir, `${base}.mp4`), {
+                force: true,
+              }),
+              fs.rm(path.join(cacheDir, `${base}.png`), {
+                force: true,
+              }),
             ]);
           }
         }
       } catch {
-        /* non-fatal cleanup */
+        // Non-fatal cleanup.
       }
 
       const { error: doneErr } = await this.admin
@@ -400,35 +424,171 @@ class JobStoreAdapter {
         })
         .eq("id", params.job.id);
 
-      if (doneErr) throw new Error(`Failed completing job: ${doneErr.message}`);
-
-      // Keep Supabase Storage usage minimal by retaining only the newest rolling relay MP4s per user
-      // (devices cache full MP4s locally inside IndexedDB).
-      try {
-        const { data: userVideoObjects } = await this.admin.storage
-          .from(VIDEO_BUCKET)
-          .list(`${params.job.user_id}/videos`, {
-            limit: 100,
-            sortBy: { column: "created_at", order: "desc" },
-          });
-        const staleMp4Paths = (userVideoObjects ?? [])
-          .filter((item) => item.name.endsWith(".mp4") && item.name !== `${params.job.id}.mp4`)
-          .slice(Math.max(0, MAX_RELAY_VIDEOS_PER_USER - 1))
-          .map((item) => `${params.job.user_id}/videos/${item.name}`);
-
-        if (staleMp4Paths.length > 0) {
-          await this.admin.storage.from(VIDEO_BUCKET).remove(staleMp4Paths);
-          console.log(`[VideoWorker] Pruned ${staleMp4Paths.length} older relay MP4(s) to conserve Supabase Storage.`);
-        }
-      } catch {
-        /* non-fatal cleanup */
+      if (doneErr) {
+        throw new Error(`Failed completing job: ${doneErr.message}`);
       }
 
       return;
     }
 
+    // ---------------------------------------------------------
+    // LEGACY SUPABASE MODE: Retain compatibility when explicitly
+    // selected with VIDEO_STORAGE_MODE=supabase
+    // ---------------------------------------------------------
+    if (storageMode === "supabase") {
+      const mp4Buffer = await fs.readFile(params.mp4Path);
+      if (this.admin) {
+        const { data: buckets } = await this.admin.storage.listBuckets();
+
+        if (!buckets?.some((b) => b.name === VIDEO_BUCKET || b.id === VIDEO_BUCKET)) {
+          await this.admin.storage.createBucket(VIDEO_BUCKET, {
+            public: false,
+            fileSizeLimit: 350 * 1024 * 1024,
+          });
+        }
+
+        const videoPath = `${params.job.user_id}/videos/${params.job.id}.mp4`;
+        const thumbnailPath = `${params.job.user_id}/thumbnails/${params.job.id}.png`;
+
+        await withRetry("Supabase storage upload", async () => {
+          const [videoResult, thumbResult] = await Promise.all([
+            this.admin!.storage
+              .from(VIDEO_BUCKET)
+              .upload(videoPath, mp4Buffer, {
+                contentType: "video/mp4",
+                upsert: true,
+              }),
+            this.admin!.storage
+              .from(VIDEO_BUCKET)
+              .upload(thumbnailPath, thumbBuffer, {
+                contentType: "image/png",
+                upsert: true,
+              }),
+          ]);
+
+          if (videoResult.error) {
+            throw new Error(`Failed uploading MP4: ${videoResult.error.message}`);
+          }
+
+          if (thumbResult.error) {
+            throw new Error(
+              `Failed uploading thumbnail: ${thumbResult.error.message}`
+            );
+          }
+        });
+
+        const { error: doneErr } = await this.admin
+          .from("video_generations")
+          .update({
+            generation_status: "completed",
+            render_progress: 100,
+            actual_duration_seconds: params.actualDurationSeconds,
+            storyboard: params.cleanStoryboard,
+            audio_manifest: params.audioManifest,
+            video_storage_path: videoPath,
+            thumbnail_storage_path: thumbnailPath,
+            error_message: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", params.job.id);
+
+        if (doneErr) {
+          throw new Error(`Failed completing job: ${doneErr.message}`);
+        }
+
+        return;
+      }
+
+      // Legacy signed-URL relay mode.
+      const urls = await callWorkerApi<{
+        videoPath: string;
+        videoUploadUrl: string;
+        thumbPath: string;
+        thumbUploadUrl: string;
+      }>({
+        action: "upload-urls",
+        jobId: params.job.id,
+      });
+
+      await withRetry("Supabase signed URL upload", async () => {
+        const [mp4Res, thumbRes] = await Promise.all([
+          fetch(urls.videoUploadUrl, {
+            method: "PUT",
+            headers: { "Content-Type": "video/mp4" },
+            body: mp4Buffer,
+          }),
+          fetch(urls.thumbUploadUrl, {
+            method: "PUT",
+            headers: { "Content-Type": "image/png" },
+            body: thumbBuffer,
+          }),
+        ]);
+
+        if (!mp4Res.ok) {
+          throw new Error(`Failed uploading MP4 (${mp4Res.status})`);
+        }
+
+        if (!thumbRes.ok) {
+          throw new Error(`Failed uploading thumbnail (${thumbRes.status})`);
+        }
+      });
+
+      await callWorkerApi({
+        action: "complete",
+        jobId: params.job.id,
+        actualDurationSeconds: params.actualDurationSeconds,
+        storyboard: params.cleanStoryboard as unknown as Record<string, unknown>,
+        audioManifest: params.audioManifest,
+        videoStoragePath: urls.videoPath,
+        thumbnailStoragePath: urls.thumbPath,
+      });
+
+      return;
+    }
+
+    // ---------------------------------------------------------
+    // R2 is the default destination. Filebase remains selectable for existing deployments.
+    // ---------------------------------------------------------
+    const videoKey =
+      `${params.job.user_id}/videos/${params.job.id}.mp4`;
+    const objectStorageProvider = storageMode === "filebase" ? "filebase" : "r2";
+    const videoStoragePath = objectStorageProvider === "r2"
+      ? createR2StoragePath(videoKey)
+      : createFilebaseStoragePath(videoKey);
+    const cleanupVideoObject = () => objectStorageProvider === "r2"
+      ? deleteR2Object(videoKey)
+      : deleteFilebaseObject(videoKey);
+
+    await withRetry(`${objectStorageProvider.toUpperCase()} MP4 upload`, async () => {
+      if (objectStorageProvider === "r2") {
+        await uploadR2Object({
+          key: videoKey,
+          body: createReadStream(params.mp4Path),
+          contentType: "video/mp4",
+        });
+      } else {
+        await new Upload({
+          client: getFilebaseClient(),
+          params: {
+            Bucket: FILEBASE_BUCKET,
+            Key: videoKey,
+            Body: createReadStream(params.mp4Path),
+            ContentType: "video/mp4",
+          },
+          partSize: 16 * 1024 * 1024,
+          queueSize: 2,
+          leavePartsOnError: false,
+        }).done();
+      }
+    });
+
+    let thumbnailPath: string;
+
+    try {
     if (this.admin) {
+      // Direct Supabase thumbnail upload.
       const { data: buckets } = await this.admin.storage.listBuckets();
+
       if (!buckets?.some((b) => b.name === VIDEO_BUCKET || b.id === VIDEO_BUCKET)) {
         await this.admin.storage.createBucket(VIDEO_BUCKET, {
           public: false,
@@ -436,25 +596,24 @@ class JobStoreAdapter {
         });
       }
 
-      const videoPath = `${params.job.user_id}/videos/${params.job.id}.mp4`;
-      const thumbnailPath = `${params.job.user_id}/thumbnails/${params.job.id}.png`;
+      thumbnailPath =
+        `${params.job.user_id}/thumbnails/${params.job.id}.png`;
 
-      const [{ error: vErr }, { error: tErr }] = await withRetry("Storage upload", async () => {
-        const res = await Promise.all([
-          this.admin!.storage
-            .from(VIDEO_BUCKET)
-            .upload(videoPath, mp4Buffer, { contentType: "video/mp4", upsert: true }),
-          this.admin!.storage
-            .from(VIDEO_BUCKET)
-            .upload(thumbnailPath, thumbBuffer, { contentType: "image/png", upsert: true }),
-        ]);
-        if (res[0].error) throw new Error(`Failed uploading MP4: ${res[0].error.message}`);
-        if (res[1].error) throw new Error(`Failed uploading thumbnail: ${res[1].error.message}`);
-        return res;
+      await withRetry("Supabase thumbnail upload", async () => {
+        const { error } = await this.admin!
+          .storage
+          .from(VIDEO_BUCKET)
+          .upload(thumbnailPath, thumbBuffer, {
+            contentType: "image/png",
+            upsert: true,
+          });
+
+        if (error) {
+          throw new Error(`Failed uploading thumbnail: ${error.message}`);
+        }
       });
-      if (vErr) throw new Error(`Failed uploading MP4: ${vErr.message}`);
-      if (tErr) throw new Error(`Failed uploading thumbnail: ${tErr.message}`);
 
+      // Save the private object path and Supabase thumbnail path.
       const { error: doneErr } = await this.admin
         .from("video_generations")
         .update({
@@ -463,80 +622,68 @@ class JobStoreAdapter {
           actual_duration_seconds: params.actualDurationSeconds,
           storyboard: params.cleanStoryboard,
           audio_manifest: params.audioManifest,
-          video_storage_path: videoPath,
+          video_storage_path: videoStoragePath,
           thumbnail_storage_path: thumbnailPath,
           error_message: null,
           updated_at: new Date().toISOString(),
         })
         .eq("id", params.job.id);
 
-      if (doneErr) throw new Error(`Failed completing job: ${doneErr.message}`);
-
-      // Keep Supabase Storage usage minimal by retaining only the newest rolling relay MP4s per user
-      // (devices cache full MP4s locally inside IndexedDB).
-      try {
-        const { data: userVideoObjects } = await this.admin.storage
-          .from(VIDEO_BUCKET)
-          .list(`${params.job.user_id}/videos`, {
-            limit: 100,
-            sortBy: { column: "created_at", order: "desc" },
-          });
-        const staleMp4Paths = (userVideoObjects ?? [])
-          .filter((item) => item.name.endsWith(".mp4") && item.name !== `${params.job.id}.mp4`)
-          .slice(Math.max(0, MAX_RELAY_VIDEOS_PER_USER - 1))
-          .map((item) => `${params.job.user_id}/videos/${item.name}`);
-
-        if (staleMp4Paths.length > 0) {
-          await this.admin.storage.from(VIDEO_BUCKET).remove(staleMp4Paths);
-          console.log(`[VideoWorker] Pruned ${staleMp4Paths.length} older relay MP4(s) to conserve Supabase Storage.`);
-        }
-      } catch {
-        /* non-fatal cleanup */
+      if (doneErr) {
+        await cleanupVideoObject().catch(() => undefined);
+        throw new Error(`Failed completing job: ${doneErr.message}`);
       }
+    } else {
+      // API relay mode: only the thumbnail is uploaded to Supabase.
+      const urls = await callWorkerApi<{
+        thumbPath: string;
+        thumbUploadUrl: string;
+      }>({
+        action: "upload-urls",
+        jobId: params.job.id,
+      });
 
-      return;
-    }
-
-    const urls = await callWorkerApi<{
-      videoPath: string;
-      videoUploadUrl: string;
-      thumbPath: string;
-      thumbUploadUrl: string;
-    }>({
-      action: "upload-urls",
-      jobId: params.job.id,
-    });
-
-    const { putMp4, putThumb } = await withRetry("Signed URL upload", async () => {
-      const [mp4Res, thumbRes] = await Promise.all([
-        fetch(urls.videoUploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": "video/mp4" },
-          body: mp4Buffer,
-        }),
-        fetch(urls.thumbUploadUrl, {
+      await withRetry("Supabase thumbnail signed URL upload", async () => {
+        const thumbRes = await fetch(urls.thumbUploadUrl, {
           method: "PUT",
           headers: { "Content-Type": "image/png" },
           body: thumbBuffer,
-        }),
-      ]);
-      if (!mp4Res.ok) throw new Error(`Failed uploading MP4 to signed URL (${mp4Res.status})`);
-      if (!thumbRes.ok) throw new Error(`Failed uploading thumbnail to signed URL (${thumbRes.status})`);
-      return { putMp4: mp4Res, putThumb: thumbRes };
-    });
-    void putMp4;
-    void putThumb;
+        });
 
-    await callWorkerApi({
-      action: "complete",
-      jobId: params.job.id,
-      actualDurationSeconds: params.actualDurationSeconds,
-      storyboard: params.cleanStoryboard as unknown as Record<string, unknown>,
-      audioManifest: params.audioManifest,
-      videoStoragePath: urls.videoPath,
-      thumbnailStoragePath: urls.thumbPath,
-    });
+        if (!thumbRes.ok) {
+          throw new Error(
+            `Failed uploading thumbnail (${thumbRes.status})`
+          );
+        }
+      });
+
+      thumbnailPath = urls.thumbPath;
+
+      try {
+        await callWorkerApi({
+        action: "complete",
+        jobId: params.job.id,
+        actualDurationSeconds: params.actualDurationSeconds,
+        storyboard: params.cleanStoryboard as unknown as Record<string, unknown>,
+        audioManifest: params.audioManifest,
+        videoStoragePath,
+        thumbnailStoragePath: thumbnailPath,
+        });
+      } catch (err) {
+        await cleanupVideoObject().catch(() => undefined);
+        throw err;
+      }
+    }
+    } catch (err) {
+      await cleanupVideoObject().catch(() => undefined);
+      throw err;
+    }
+
+    console.log(
+      `[VideoWorker] Uploaded MP4 to ${objectStorageProvider} and thumbnail to Supabase for job ${params.job.id}.`
+    );
   }
+
 
   async markFailed(jobId: string, errorMessage: string): Promise<void> {
     if (this.admin) {
@@ -612,7 +759,7 @@ async function startEphemeralAudioServer(
   };
 }
 
-async function processJob(store: JobStoreAdapter, job: JobRecord): Promise<void> {
+async function processJob(store: JobStoreAdapter, job: JobRecord): Promise<boolean> {
   console.log(`[VideoWorker] Starting job ${job.id} ("${job.title}")`);
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), `studystation-video-${job.id}-`));
   const mp4Path = path.join(tmpDir, `${job.id}.mp4`);
@@ -636,7 +783,8 @@ async function processJob(store: JobStoreAdapter, job: JobRecord): Promise<void>
     });
 
     const jobStartMs = Date.now();
-    const ttsConfig = getVideoTtsConfig();
+    const narratorVoice = job.storyboard.narratorVoice;
+    const ttsConfig = getVideoTtsConfig(narratorVoice);
     const audioBuffers = new Map<string, { buffer: Buffer; mimeType: string }>();
     const warnings: string[] = [];
     const renderScenes = [...baseStoryboard.scenes];
@@ -648,7 +796,8 @@ async function processJob(store: JobStoreAdapter, job: JobRecord): Promise<void>
       const ttsStartMs = Date.now();
       console.log(`[VideoWorker] Synthesizing TTS narration (${ttsConfig.provider}: ${ttsConfig.voiceName})...`);
       const results = await synthesizeBatchSceneNarrations(
-        renderScenes.map((scene) => scene.narration)
+        renderScenes.map((scene) => scene.narration),
+        narratorVoice
       );
       for (let idx = 0; idx < results.length; idx++) {
         const synth = results[idx];
@@ -811,10 +960,12 @@ async function processJob(store: JobStoreAdapter, job: JobRecord): Promise<void>
     console.log(
       `[VideoWorker] Completed job ${job.id} (${timeline.totalDurationSeconds}s MP4, upload ${((Date.now() - uploadStartMs) / 1000).toFixed(1)}s, total ${((Date.now() - jobStartMs) / 1000).toFixed(1)}s)`
     );
+    return true;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[VideoWorker] Failed job ${job.id}:`, message);
     await store.markFailed(job.id, message);
+    return false;
   } finally {
     if (closeAudioServer) {
       await closeAudioServer().catch(() => undefined);
@@ -845,9 +996,11 @@ async function main() {
     const job = await store.claimNextJob(specificJobId);
     if (!job) {
       console.log("[VideoWorker] No matching queued jobs found.");
+      if (specificJobId) process.exitCode = 1;
       return;
     }
-    await processJob(store, job);
+    const succeeded = await processJob(store, job);
+    if (!succeeded) process.exitCode = 1;
     return;
   }
 
@@ -866,7 +1019,7 @@ async function main() {
     const run = processJob(store, job)
       .catch((err) => {
         console.error(`[VideoWorker] Unhandled error in job ${job.id}:`, err);
-      })
+      }).then(() => undefined)
       .finally(() => {
         activeJobs.delete(job.id);
         // Immediately check if another queued job was waiting for a slot

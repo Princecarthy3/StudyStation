@@ -544,7 +544,7 @@ export function OrganizedNotesDisplay({ note, fullscreen = false }: { note: Orga
   const fsHeading = fullscreen ? "text-sm sm:text-base" : "text-xs";
 
   return (
-    <div className={fullscreen ? "mt-4 space-y-8" : "mt-4 space-y-6"}>
+    <div className={`organized-notes-display ${fullscreen ? "mt-4 space-y-8" : "mt-4 space-y-6"}`}>
       {/* Executive Summary */}
       <div className={`rounded-2xl border border-[#e2daf8] bg-gradient-to-br from-[#faf8ff] via-[#f7f5ff] to-[#f2efff] ${fullscreen ? "p-6 sm:p-7" : "p-5"} shadow-sm`}>
         <div className="flex items-center gap-2">

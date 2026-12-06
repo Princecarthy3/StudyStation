@@ -2335,7 +2335,7 @@ function FunctionalNoteModal({
     <div className="fixed inset-0 z-[80] grid place-items-center overflow-y-auto bg-[#17132d]/60 p-3 backdrop-blur-sm sm:p-5">
       <div className="my-auto max-h-[92vh] w-full max-w-[960px] overflow-hidden rounded-[30px] bg-white shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-[#ece8f2] bg-white/90 px-3 py-3.5 backdrop-blur sm:px-6 sm:py-4.5">
+        <div className="lecture-notes-modal-header flex items-center justify-between gap-2 border-b border-[#ece8f2] bg-white/90 px-3 py-3.5 backdrop-blur sm:px-6 sm:py-4.5">
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <span
               className="shrink-0 rounded-lg px-2 py-1 text-[10px] font-black text-white sm:px-2.5"
@@ -2673,7 +2673,7 @@ function FunctionalNoteModal({
               <>
                 <button
                   onClick={exportNotePdf}
-                  className="flex w-full items-center gap-3 rounded-2xl bg-gradient-to-r from-white to-[#fbfaff] p-3.5 text-left shadow-sm border border-[#cfc6f4] hover:border-[#7259e8] transition"
+                  className="note-action-export flex w-full items-center gap-3 rounded-2xl bg-gradient-to-r from-white to-[#fbfaff] p-3.5 text-left shadow-sm border border-[#cfc6f4] hover:border-[#7259e8] transition"
                 >
                   <span className="grid size-9 place-items-center rounded-xl bg-[#eeeaff] text-[#7259e8]">
                     <FileDown className="size-4" />

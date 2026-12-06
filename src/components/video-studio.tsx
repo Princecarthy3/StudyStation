@@ -78,7 +78,7 @@ type Capabilities = {
   ttsConfigured: boolean;
   ttsProvider: string;
   remoteWorkerConfigured: boolean;
-  storageMode?: "device-cache" | "supabase";
+  storageMode?: "device-cache" | "supabase" | "filebase" | "r2";
 };
 
 const ACTIVE_STATUSES = new Set<VideoGenerationStatus>([
@@ -248,6 +248,7 @@ export function VideoStudio({
   // Silently cache the selected completed video inside browser IndexedDB without interrupting active playback
   useEffect(() => {
     if (!activeVideo || activeVideo.generationStatus !== "completed") return;
+    if (!capabilities || capabilities.storageMode === "filebase" || capabilities.storageMode === "r2") return;
     if (deviceCachedMedia[activeVideo.id]) return;
 
     let cancelled = false;
@@ -290,7 +291,7 @@ export function VideoStudio({
     return () => {
       cancelled = true;
     };
-  }, [activeVideo, deviceCachedMedia, capabilities?.storageMode]);
+  }, [activeVideo, deviceCachedMedia, capabilities]);
 
   const activeCached = activeVideo ? deviceCachedMedia[activeVideo.id] ?? null : null;
   const resolvedVideoSrc = activeCached?.videoUrl ?? activeVideo?.videoUrl ?? null;
@@ -306,6 +307,15 @@ export function VideoStudio({
     anchor.remove();
   };
 
+  const triggerServerDownload = (url: string) => {
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.rel = "noreferrer";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  };
+
   const handleDownloadVideo = async (video: VideoItem) => {
     setDownloadingId(video.id);
     setError("");
@@ -314,6 +324,12 @@ export function VideoStudio({
       const existingCached = deviceCachedMedia[video.id]?.videoUrl;
       if (existingCached) {
         triggerBlobDownload(existingCached, video.title);
+        return;
+      }
+
+      if (capabilities?.storageMode === "filebase" || capabilities?.storageMode === "r2") {
+        if (!video.downloadUrl) throw new Error("Video file is not ready yet.");
+        triggerServerDownload(video.downloadUrl);
         return;
       }
 
@@ -338,25 +354,10 @@ export function VideoStudio({
         return;
       }
 
-      if (!video.videoUrl) {
+      if (!video.downloadUrl) {
         throw new Error("Video file is not ready yet.");
       }
-
-      const synced = await syncVideoToDeviceCache({
-        id: video.id,
-        mediaUrl: video.videoUrl,
-        thumbUrl: video.thumbnailUrl,
-        purgeServerTempAfterCache: false,
-      });
-
-      if (!synced) {
-        throw new Error(
-          "This video file expired from the server relay before it was saved on this device. Click Retry Render below to prepare a fresh MP4."
-        );
-      }
-
-      setDeviceCachedMedia((prev) => ({ ...prev, [video.id]: synced }));
-      triggerBlobDownload(synced.videoUrl, video.title);
+      triggerServerDownload(video.downloadUrl);
     } catch (dlErr) {
       setError(dlErr instanceof Error ? dlErr.message : "Could not download this video.");
     } finally {

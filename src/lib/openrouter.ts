@@ -8,7 +8,11 @@ type Message = {
 };
 
 type OpenRouterResponse = {
-  choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
+  model?: string;
+  choices?: Array<{
+    message?: { content?: string | Array<{ type?: string; text?: string }> };
+    finish_reason?: string | null;
+  }>;
   error?: { message?: string };
 };
 
@@ -30,26 +34,47 @@ export function hasOpenRouterKey() {
   return Boolean(process.env.OPENROUTER_API_KEY);
 }
 
-export async function openRouterChat(messages: Message[], options?: { model?: string; temperature?: number; maxTokens?: number }) {
+export type OpenRouterChatResult = { text: string; model: string; finishReason?: string };
+
+export async function openRouterChatResult(
+  messages: Message[],
+  options?: { model?: string; temperature?: number; maxTokens?: number; timeoutMs?: number; jsonMode?: boolean },
+): Promise<OpenRouterChatResult> {
   const response = await fetch(`${OPENROUTER_URL}/chat/completions`, {
     method: "POST",
     headers: headers(),
     body: JSON.stringify({
-      model: options?.model ?? process.env.OPENROUTER_MODEL ?? "google/gemini-2.5-flash",
+      model: options?.model ?? process.env.OPENROUTER_MODEL ?? "google/gemini-3.8-flash",
       messages,
       temperature: options?.temperature ?? 0.25,
       max_tokens: options?.maxTokens ?? (process.env.OPENROUTER_MAX_TOKENS ? Number(process.env.OPENROUTER_MAX_TOKENS) : 900),
+      ...(options?.jsonMode === false ? {} : { response_format: { type: "json_object" } }),
     }),
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(options?.timeoutMs ?? 90_000),
   });
 
   const data = await response.json().catch(() => null) as OpenRouterResponse | null;
-  if (!data) throw new Error(`OpenRouter returned an unreadable response (${response.status})`);
-  if (!response.ok) throw new Error(data.error?.message ?? `OpenRouter request failed (${response.status})`);
+  if (!data) throw new Error(`OpenRouter returned an unreadable response (HTTP ${response.status})`);
+  if (data.error) throw new Error(`${data.error.message ?? "OpenRouter returned an API error"} (HTTP ${response.status})`);
+  if (!response.ok) throw new Error(`OpenRouter request failed (HTTP ${response.status})`);
   const content = data.choices?.[0]?.message?.content;
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) return content.map((part) => part.text ?? "").join("");
-  throw new Error("OpenRouter returned an empty response");
+  const text = typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content.map((part) => part.text ?? "").join("")
+      : "";
+  return {
+    text,
+    model: typeof data.model === "string" ? data.model : options?.model ?? process.env.OPENROUTER_MODEL ?? "google/gemini-3.8-flash",
+    finishReason: data.choices?.[0]?.finish_reason ?? undefined,
+  };
+}
+
+export async function openRouterChat(
+  messages: Message[],
+  options?: { model?: string; temperature?: number; maxTokens?: number },
+) {
+  return (await openRouterChatResult(messages, { ...options, jsonMode: false })).text;
 }
 
 export async function openRouterTranscribe(data: string, format: string) {

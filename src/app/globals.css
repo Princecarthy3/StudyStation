@@ -184,6 +184,23 @@ html[data-theme="dark"] .workspace-shell .review-modal-card {
   background-color: #1b1926;
 }
 
+/* Keep generated lecture notes readable when their light-theme gradients are inside dark workspace views. */
+html[data-theme="dark"] .workspace-shell .lecture-notes-modal-header {
+  border-color: #393648 !important;
+  background-color: #1b1926 !important;
+}
+
+html[data-theme="dark"] .workspace-shell .organized-notes-display > div:first-child {
+  border-color: #393648 !important;
+  background-color: #242130 !important;
+  background-image: none !important;
+}
+
+html[data-theme="dark"] .workspace-shell .note-action-export {
+  border-color: #393648 !important;
+  background: #242130 !important;
+}
+
 /* Public surfaces (landing + auth) are always light */
 .public-surface,
 .public-surface body {

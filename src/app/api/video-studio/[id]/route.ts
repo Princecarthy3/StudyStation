@@ -1,9 +1,12 @@
 import fs from "fs/promises";
+import { deleteFilebaseObject, getFilebaseObjectKey, isFilebaseStoragePath } from "@/lib/filebase";
+import { deleteR2Object, getR2ObjectKey, isR2StoragePath } from "@/lib/r2";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generateEducationalVideoLesson } from "@/lib/video-lesson-generator";
 import { normalizeVideoThemeId, type VideoThemeId } from "@/lib/video-themes";
+import { DEFAULT_GEMINI_NARRATOR_VOICE, isGeminiNarratorVoice } from "@/lib/video-narrator-voices";
 import {
   VIDEO_BUCKET,
   VIDEO_PUBLIC_COLUMNS,
@@ -75,9 +78,9 @@ export async function POST(request: Request, context: RouteContext) {
   const result = await getOwnedVideo(id);
   if ("response" in result) return result.response;
 
-  let body: { action?: unknown; themeId?: unknown } = {};
+  let body: { action?: unknown; themeId?: unknown; narratorVoice?: unknown } = {};
   try {
-    body = (await request.json()) as { action?: unknown; themeId?: unknown };
+    body = (await request.json()) as { action?: unknown; themeId?: unknown; narratorVoice?: unknown };
   } catch {
     /* default to regenerate */
   }
@@ -87,7 +90,6 @@ export async function POST(request: Request, context: RouteContext) {
     typeof body.themeId === "string" && body.themeId.trim()
       ? normalizeVideoThemeId(body.themeId)
       : undefined;
-
   let admin;
   try {
     admin = createAdminClient();
@@ -106,11 +108,21 @@ export async function POST(request: Request, context: RouteContext) {
     return NextResponse.json({ error: "Video lesson not found." }, { status: 404 });
   }
 
+  const storyboardRecord = (fullRow.storyboard as Record<string, unknown> | null) ?? null;
+  const audioManifest = fullRow.audio_manifest as { voice?: unknown } | null;
+  const savedNarratorVoice =
+    (typeof storyboardRecord?.narratorVoice === "string" && storyboardRecord.narratorVoice) ||
+    (typeof audioManifest?.voice === "string" && audioManifest.voice) ||
+    DEFAULT_GEMINI_NARRATOR_VOICE;
+  const selectedNarratorVoice = isGeminiNarratorVoice(body.narratorVoice)
+    ? body.narratorVoice
+    : savedNarratorVoice;
+
   // If retry-render / apply-theme and storyboard already exists, update themeId if requested and re-queue without re-running AI lesson generation
   if ((action === "retry-render" || action === "apply-theme") && fullRow.storyboard) {
     const nextStoryboard = requestedThemeId
-      ? { ...(fullRow.storyboard as Record<string, unknown>), themeId: requestedThemeId }
-      : fullRow.storyboard;
+      ? { ...storyboardRecord, themeId: requestedThemeId, narratorVoice: selectedNarratorVoice }
+      : { ...storyboardRecord, narratorVoice: selectedNarratorVoice };
 
     const { data: updated, error: updateErr } = await admin
       .from("video_generations")
@@ -158,6 +170,7 @@ export async function POST(request: Request, context: RouteContext) {
       durationTier: fullRow.selected_duration,
       themeId: requestedThemeId ?? currentThemeId ?? "auto",
     });
+    const lessonStoryboard = { ...lesson.storyboard, narratorVoice: selectedNarratorVoice };
 
     const { data: queuedRow, error: updateErr } = await admin
       .from("video_generations")
@@ -165,8 +178,8 @@ export async function POST(request: Request, context: RouteContext) {
         title: lesson.storyboard.title.slice(0, 190),
         description: lesson.storyboard.description,
         subject: lesson.storyboard.subject,
-        actual_duration_seconds: lesson.storyboard.estimatedDurationSeconds,
-        storyboard: lesson.storyboard,
+        actual_duration_seconds: lessonStoryboard.estimatedDurationSeconds,
+        storyboard: lessonStoryboard,
         model: lesson.model,
         generation_status: "queued",
         render_progress: 25,
@@ -213,14 +226,33 @@ export async function DELETE(_request: Request, context: RouteContext) {
     return NextResponse.json({ error: "Server deletion requires SUPABASE_SERVICE_ROLE_KEY." }, { status: 503 });
   }
 
-  const pathsToRemove = [
-    result.video.video_storage_path,
-    result.video.thumbnail_storage_path,
-    result.video.source_file_path,
-  ].filter((p): p is string => Boolean(p) && !isLocalCachePath(p));
-
-  if (pathsToRemove.length > 0) {
-    await admin.storage.from(VIDEO_BUCKET).remove(pathsToRemove).catch(() => undefined);
+  const videoPath = result.video.video_storage_path;
+  try {
+    if (videoPath && isR2StoragePath(videoPath)) {
+      const key = getR2ObjectKey(videoPath);
+      if (key !== `${result.user.id}/videos/${id}.mp4`) throw new Error("Invalid R2 video path.");
+      await deleteR2Object(key);
+    } else if (videoPath && isFilebaseStoragePath(videoPath)) {
+      const key = getFilebaseObjectKey(videoPath);
+      if (key !== `${result.user.id}/videos/${id}.mp4`) throw new Error("Invalid Filebase video path.");
+      await deleteFilebaseObject(key);
+    } else if (videoPath && !isLocalCachePath(videoPath)) {
+      const { error } = await admin.storage.from(VIDEO_BUCKET).remove([videoPath]);
+      if (error) throw new Error(error.message);
+    }
+    const supabasePaths = [
+      result.video.thumbnail_storage_path,
+      result.video.source_file_path,
+    ].filter((p): p is string =>
+      Boolean(p) && !isLocalCachePath(p) && !isFilebaseStoragePath(p) && !isR2StoragePath(p)
+    );
+    if (supabasePaths.length) {
+      const { error } = await admin.storage.from(VIDEO_BUCKET).remove(supabasePaths);
+      if (error) throw new Error(error.message);
+    }
+  } catch (err) {
+    console.error("[VideoStudio] Storage cleanup failed; preserving database row:", err);
+    return NextResponse.json({ error: "Could not remove stored video files." }, { status: 502 });
   }
 
   const localPaths = getLocalRenderCachePaths(result.user.id, id);

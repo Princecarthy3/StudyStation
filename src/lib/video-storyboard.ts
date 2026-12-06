@@ -195,6 +195,8 @@ export type VideoScene = {
 export type VideoStoryboard = {
   version: 1;
   themeId?: VideoThemeId;
+  /** Saved narrator choice, kept in the JSON storyboard to avoid a schema migration. */
+  narratorVoice?: string;
   title: string;
   description: string;
   subject: string;
@@ -842,6 +844,9 @@ export function normalizeVideoStoryboard(
   return {
     version: 1,
     themeId,
+    ...(typeof obj.narratorVoice === "string" && obj.narratorVoice.trim()
+      ? { narratorVoice: obj.narratorVoice.trim().slice(0, 80) }
+      : {}),
     title,
     description,
     subject,

@@ -4,6 +4,8 @@ import { Readable } from "stream";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createFilebaseDownloadUrl, createFilebaseHeadUrl, getFilebaseObjectKey, isFilebaseStoragePath } from "@/lib/filebase";
+import { createR2DownloadUrl, createR2HeadUrl, getR2ObjectKey, isR2StoragePath } from "@/lib/r2";
 import {
   VIDEO_BUCKET,
   getLocalRenderCachePaths,
@@ -88,6 +90,40 @@ async function handleMediaRequest(request: Request, context: RouteContext, headO
   const safeFilename = `${video.title.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 60) || "studystation-lesson"}.mp4`;
 
   const targetStoragePath = isThumb ? video.thumbnail_storage_path : video.video_storage_path;
+
+  // Thumbnails remain in Supabase Storage; never pass provider marker paths to Supabase signing.
+  if (isThumb && (isFilebaseStoragePath(targetStoragePath) || isR2StoragePath(targetStoragePath))) {
+    return NextResponse.json({ error: "Video thumbnail could not be accessed." }, { status: 404 });
+  }
+
+  if (!isThumb && isFilebaseStoragePath(targetStoragePath)) {
+    try {
+      const key = getFilebaseObjectKey(targetStoragePath);
+      const signedUrl = headOnly
+        ? await createFilebaseHeadUrl(key, { download: isDownload, filename: safeFilename })
+        : await createFilebaseDownloadUrl({ key, download: isDownload, filename: safeFilename });
+      return NextResponse.redirect(signedUrl, 302);
+    } catch (err) {
+      console.error("[VideoStudio] Filebase media signing failed:", err);
+      return NextResponse.json({ error: "Video file could not be accessed." }, { status: 404 });
+    }
+  }
+
+  if (!isThumb && isR2StoragePath(targetStoragePath)) {
+    try {
+      const key = getR2ObjectKey(targetStoragePath);
+      if (key !== `${user.id}/videos/${id}.mp4`) {
+        return NextResponse.json({ error: "Video file could not be accessed." }, { status: 404 });
+      }
+      const signedUrl = headOnly
+        ? await createR2HeadUrl(key)
+        : await createR2DownloadUrl({ key, download: isDownload, filename: safeFilename });
+      return NextResponse.redirect(signedUrl, 302);
+    } catch (err) {
+      console.error("[VideoStudio] R2 media signing failed:", err);
+      return NextResponse.json({ error: "Video file could not be accessed." }, { status: 404 });
+    }
+  }
 
   if (isLocalCachePath(targetStoragePath)) {
     const { mp4Path, thumbPath } = getLocalRenderCachePaths(user.id, id);
@@ -194,6 +230,21 @@ async function handleMediaRequest(request: Request, context: RouteContext, headO
 
   if (!signedUrl) {
     return NextResponse.json({ error: "Video file could not be accessed." }, { status: 404 });
+  }
+
+  if (headOnly) {
+    try {
+      const head = await fetch(signedUrl, { method: "HEAD", cache: "no-store" });
+      const headers = new Headers();
+      for (const name of ["content-type", "content-length", "content-disposition", "accept-ranges", "last-modified", "etag"]) {
+        const value = head.headers.get(name);
+        if (value) headers.set(name, value);
+      }
+      headers.set("Cache-Control", "private, no-store");
+      return new Response(null, { status: head.status, headers });
+    } catch {
+      return NextResponse.json({ error: "Video file could not be accessed." }, { status: 502 });
+    }
   }
 
   return NextResponse.redirect(signedUrl, 302);

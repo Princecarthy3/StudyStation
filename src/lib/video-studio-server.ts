@@ -5,16 +5,18 @@ import path from "path";
 import { spawn } from "child_process";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { VideoStoryboard } from "@/lib/video-storyboard";
+import { getVideoStorageProvider, type VideoStorageProvider } from "@/lib/video-storage-provider";
+import { isFilebaseStoragePath } from "@/lib/filebase";
+import { isR2StoragePath } from "@/lib/r2";
 
 export const VIDEO_BUCKET = "video-studio";
 export const MAX_VIDEO_DOCUMENT_BYTES = 25 * 1024 * 1024;
 export const DAILY_VIDEO_GENERATION_LIMIT = 12;
 
-export type VideoStorageMode = "device-cache" | "supabase";
+export type VideoStorageMode = VideoStorageProvider;
 
 export function getVideoStorageMode(): VideoStorageMode {
-  const configured = process.env.VIDEO_STORAGE_MODE?.trim().toLowerCase();
-  return configured === "supabase" ? "supabase" : "device-cache";
+  return getVideoStorageProvider();
 }
 
 export function isLocalCachePath(storagePath: string | null | undefined): boolean {
@@ -130,7 +132,10 @@ export async function serializeVideoGeneration(
   if (row.generation_status === "completed" && row.thumbnail_storage_path) {
     if (isLocalCachePath(row.thumbnail_storage_path)) {
       thumbnailUrl = `/api/video-studio/${row.id}/media?thumb=1`;
-    } else {
+    } else if (
+      !isFilebaseStoragePath(row.thumbnail_storage_path) &&
+      !isR2StoragePath(row.thumbnail_storage_path)
+    ) {
       const { data: signedThumb } = await supabaseOrAdmin.storage
         .from(VIDEO_BUCKET)
         .createSignedUrl(row.thumbnail_storage_path, 3600);
@@ -175,6 +180,7 @@ export function computeVideoRequestHash(parts: {
   sourceKey: string;
   instructions: string;
   selectedDuration: string;
+  narratorVoice?: string;
 }): string {
   return crypto
     .createHash("sha256")
@@ -185,6 +191,7 @@ export function computeVideoRequestHash(parts: {
         parts.sourceKey.trim().toLowerCase(),
         parts.instructions.trim().toLowerCase(),
         parts.selectedDuration,
+        parts.narratorVoice ?? "",
       ])
     )
     .digest("hex");
@@ -212,12 +219,39 @@ export function verifyWorkerSecret(request: Request): boolean {
  * or, in local Node development, spawns a detached local worker run for this job.
  */
 export async function dispatchVideoRenderJob(jobId: string): Promise<void> {
+  const cloudProject = process.env.GOOGLE_CLOUD_PROJECT?.trim();
+  const cloudRegion = process.env.CLOUD_RUN_REGION?.trim();
+  const cloudJob = process.env.CLOUD_RUN_JOB?.trim();
+  if (cloudProject && cloudRegion && cloudJob) {
+    try {
+      const { GoogleAuth } = await import("google-auth-library");
+      const auth = new GoogleAuth({
+        scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+        ...(process.env.GOOGLE_SERVICE_ACCOUNT_KEY
+          ? { credentials: JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_KEY) }
+          : {}),
+      });
+      const client = await auth.getClient();
+      const response = await client.request({
+        url: `https://run.googleapis.com/v2/projects/${encodeURIComponent(cloudProject)}/locations/${encodeURIComponent(cloudRegion)}/jobs/${encodeURIComponent(cloudJob)}:run`,
+        method: "POST",
+        data: { overrides: { containerOverrides: [{ args: [`--job=${jobId}`] }] } },
+      });
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error(`Cloud Run Jobs API returned HTTP ${response.status}`);
+      }
+      return;
+    } catch (err) {
+      throw new Error(`Cloud Run job dispatch failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   const workerUrl = process.env.VIDEO_WORKER_URL?.trim();
   const workerSecret = process.env.VIDEO_WORKER_SECRET?.trim();
 
   if (workerUrl) {
     try {
-      await fetch(`${workerUrl.replace(/\/+$/, "")}/render`, {
+      const response = await fetch(`${workerUrl.replace(/\/+$/, "")}/render`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -226,8 +260,9 @@ export async function dispatchVideoRenderJob(jobId: string): Promise<void> {
         body: JSON.stringify({ jobId }),
         signal: AbortSignal.timeout(4000),
       });
+      if (!response.ok) throw new Error(`Remote worker returned HTTP ${response.status}`);
     } catch (err) {
-      console.warn(
+      console.error(
         `[VideoStudio] Could not notify remote worker at ${workerUrl}: ${err instanceof Error ? err.message : String(err)}`
       );
     }

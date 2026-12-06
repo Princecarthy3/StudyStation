@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Check, Download, MoreVertical, Share2, Smartphone, X } from "lucide-react";
 import { ANDROID_APK_URL } from "@/lib/android-download";
 import { AndroidIcon } from "@/components/android-icon";
@@ -21,6 +21,17 @@ type InstallContextValue = {
 const InstallContext = createContext<InstallContextValue | null>(null);
 
 const INSTALL_SEEN_KEY = "ss_install_prompt_seen_v1";
+const subscribeToNothing = () => () => {};
+
+function subscribeToInstalledState(onChange: () => void) {
+  const mediaQuery = window.matchMedia("(display-mode: standalone)");
+  mediaQuery.addEventListener("change", onChange);
+  window.addEventListener("appinstalled", onChange);
+  return () => {
+    mediaQuery.removeEventListener("change", onChange);
+    window.removeEventListener("appinstalled", onChange);
+  };
+}
 
 export function detectDevicePlatform(): DevicePlatform {
   if (typeof window === "undefined" || typeof navigator === "undefined") return "desktop";
@@ -41,17 +52,14 @@ function isStandaloneApp() {
 }
 
 export function InstallAppProvider({ children }: { children: ReactNode }) {
-  const [platform, setPlatform] = useState<DevicePlatform>("desktop");
+  const platform = useSyncExternalStore(subscribeToNothing, detectDevicePlatform, () => "desktop" as DevicePlatform);
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [showInstructions, setShowInstructions] = useState(false);
-  const [isInstalled, setIsInstalled] = useState(false);
+  const [installedByEvent, setInstalledByEvent] = useState(false);
+  const browserInstalled = useSyncExternalStore(subscribeToInstalledState, isStandaloneApp, () => false);
+  const isInstalled = installedByEvent || browserInstalled;
   const [isInstalling, setIsInstalling] = useState(false);
   const [installError, setInstallError] = useState("");
-
-  useEffect(() => {
-    setPlatform(detectDevicePlatform());
-    setIsInstalled(isStandaloneApp());
-  }, []);
 
   useEffect(() => {
     const onPrompt = (event: Event) => {
@@ -59,7 +67,7 @@ export function InstallAppProvider({ children }: { children: ReactNode }) {
       setInstallPrompt(event as InstallPromptEvent);
     };
     const onInstalled = () => {
-      setIsInstalled(true);
+      setInstalledByEvent(true);
       setInstallPrompt(null);
       setShowInstructions(false);
     };
@@ -100,7 +108,7 @@ export function InstallAppProvider({ children }: { children: ReactNode }) {
       setInstallPrompt(null);
       if (choice.outcome === "accepted") {
         setShowInstructions(false);
-        setIsInstalled(true);
+        setInstalledByEvent(true);
       }
     } catch {
       setInstallError("The install prompt could not open. Follow the steps below instead.");

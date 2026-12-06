@@ -106,8 +106,12 @@ export async function geminiChat(
     temperature?: number;
     maxOutputTokens?: number;
     responseMimeType?: string;
+    responseJsonSchema?: Record<string, unknown>;
+    timeoutMs?: number;
+    silentProviderLogs?: boolean;
     triedModels?: string[];
     onModelUsed?: (model: string) => void;
+    onFinishReason?: (reason: string | undefined) => void;
   }
 ): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -175,6 +179,7 @@ export async function geminiChat(
     temperature: options?.temperature ?? 0.25,
     maxOutputTokens: options?.maxOutputTokens ?? 4096,
     ...(options?.responseMimeType ? { responseMimeType: options.responseMimeType } : {}),
+    ...(options?.responseJsonSchema ? { responseJsonSchema: options.responseJsonSchema } : {}),
   };
 
   const payload: Record<string, unknown> = {
@@ -199,13 +204,13 @@ export async function geminiChat(
         "x-goog-api-key": apiKey,
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(options?.timeoutMs ?? 120_000),
     });
   } catch (fetchErr) {
     // If network/timeout fails, check if another fallback model can be tried
     const nextModel = FALLBACK_MODELS.find((m) => !triedModels.has(m));
     if (nextModel) {
-      console.warn(`[Gemini] Network error on ${model}, falling back to ${nextModel}...`);
+      if (!options?.silentProviderLogs) console.warn(`[Gemini] Network error on ${model}, falling back to ${nextModel}...`);
       return geminiChat(messages, {
         ...options,
         model: nextModel,
@@ -225,7 +230,7 @@ export async function geminiChat(
       const retryKey = `${model}:retry`;
       if (response.status === 503 && !triedModels.has(retryKey)) {
         triedModels.add(retryKey);
-        console.warn(`[Gemini] Model ${model} is experiencing temporary high demand (503). Retrying in 1.5s...`);
+        if (!options?.silentProviderLogs) console.warn(`[Gemini] Model ${model} is experiencing temporary high demand (503). Retrying in 1.5s...`);
         await new Promise((resolve) => setTimeout(resolve, 1500));
         return geminiChat(messages, {
           ...options,
@@ -237,7 +242,7 @@ export async function geminiChat(
       // 2. Fall back to next model
       const nextModel = FALLBACK_MODELS.find((m) => !triedModels.has(m));
       if (nextModel) {
-        console.warn(`[Gemini] Model ${model} is experiencing high demand (${errorMessage}). Falling back to ${nextModel}...`);
+        if (!options?.silentProviderLogs) console.warn(`[Gemini] Model ${model} is experiencing high demand. Falling back to ${nextModel}...`);
         await new Promise((resolve) => setTimeout(resolve, 1000));
         return geminiChat(messages, {
           ...options,
@@ -250,6 +255,7 @@ export async function geminiChat(
   }
 
   const candidate = data.candidates?.[0];
+  options?.onFinishReason?.(candidate?.finishReason);
   const text = candidate?.content?.parts?.map((p) => p.text ?? "").join("").trim();
   if (!text) {
     // Empty output or filtered; try next model

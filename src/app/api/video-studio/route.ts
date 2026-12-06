@@ -4,7 +4,11 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { extractDocumentText } from "@/lib/document-extractor";
 import { generateEducationalVideoLesson } from "@/lib/video-lesson-generator";
-import { getVideoTtsConfig } from "@/lib/video-tts";
+import {
+  DEFAULT_GEMINI_NARRATOR_VOICE,
+  getVideoTtsConfig,
+  isGeminiNarratorVoice,
+} from "@/lib/video-tts";
 import type { VideoDurationTier, VideoSourceType } from "@/lib/video-storyboard";
 import { normalizeVideoThemeId, type VideoThemeId } from "@/lib/video-themes";
 import {
@@ -159,6 +163,7 @@ export async function POST(request: Request) {
   let instructions = "";
   let selectedDuration: VideoDurationTier = "short";
   let themeId: VideoThemeId | "auto" = "auto";
+  let narratorVoice = DEFAULT_GEMINI_NARRATOR_VOICE;
   let courseId: string | null = null;
   let lectureId: string | null = null;
   let uploadedFile: File | null = null;
@@ -180,6 +185,8 @@ export async function POST(request: Request) {
     selectedDuration = dur === "medium" || dur === "detailed" ? dur : "short";
     const rawTheme = String(formData.get("themeId") || "auto").trim().toLowerCase();
     themeId = rawTheme === "auto" || !rawTheme ? "auto" : normalizeVideoThemeId(rawTheme);
+    const requestedVoice = String(formData.get("narratorVoice") || "");
+    narratorVoice = isGeminiNarratorVoice(requestedVoice) ? requestedVoice : DEFAULT_GEMINI_NARRATOR_VOICE;
     const rawCourseId = String(formData.get("courseId") || "").trim();
     courseId = uuidPattern.test(rawCourseId) ? rawCourseId : null;
     const rawLectureId = String(formData.get("lectureId") || "").trim();
@@ -211,6 +218,9 @@ export async function POST(request: Request) {
     selectedDuration = dur === "medium" || dur === "detailed" ? dur : "short";
     const rawTheme = typeof body.themeId === "string" ? body.themeId.trim().toLowerCase() : "auto";
     themeId = rawTheme === "auto" || !rawTheme ? "auto" : normalizeVideoThemeId(rawTheme);
+    narratorVoice = isGeminiNarratorVoice(body.narratorVoice)
+      ? body.narratorVoice
+      : DEFAULT_GEMINI_NARRATOR_VOICE;
     courseId = typeof body.courseId === "string" && uuidPattern.test(body.courseId) ? body.courseId : null;
     lectureId =
       typeof body.lectureId === "string" && uuidPattern.test(body.lectureId) ? body.lectureId : null;
@@ -342,6 +352,7 @@ export async function POST(request: Request) {
     sourceKey: requestSourceKey,
     instructions,
     selectedDuration,
+    narratorVoice,
   });
 
   if (!forceRegenerate) {
@@ -367,7 +378,7 @@ export async function POST(request: Request) {
   const storageMode = getVideoStorageMode();
 
   // Only ensure private bucket when cloud bucket storage is explicitly enabled
-  if (storageMode === "supabase") {
+  if (storageMode !== "device-cache") {
     try {
       await ensureVideoStudioBucket(admin);
     } catch (err) {
@@ -415,7 +426,7 @@ export async function POST(request: Request) {
       const extracted = await extractDocumentText(fileBuffer, fileName, uploadedFile?.type);
       sourceText = extracted.text;
 
-      if (storageMode === "supabase") {
+      if (storageMode !== "device-cache") {
         sourceFilePath = `${user.id}/sources/${jobId}${fileExt ? `.${fileExt}` : ""}`;
         await admin.storage.from(VIDEO_BUCKET).upload(sourceFilePath, fileBuffer, {
           contentType: uploadedFile?.type || "application/octet-stream",
@@ -468,7 +479,7 @@ export async function POST(request: Request) {
         description: lesson.storyboard.description,
         subject: lesson.storyboard.subject,
         actual_duration_seconds: lesson.storyboard.estimatedDurationSeconds,
-        storyboard: lesson.storyboard,
+        storyboard: { ...lesson.storyboard, narratorVoice },
         model: lesson.model,
         generation_status: "queued",
         render_progress: 25,

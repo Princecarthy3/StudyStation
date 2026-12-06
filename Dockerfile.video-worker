@@ -29,6 +29,7 @@ RUN npm ci
 
 COPY tsconfig.json remotion.config.ts ./
 COPY src ./src
+COPY public ./public
 
 # Pre-download Remotion Chrome Headless Shell at build time
 RUN npx remotion browser ensure
@@ -38,4 +39,4 @@ ENV VIDEO_WORKER_PORT=4050
 
 EXPOSE 4050
 
-CMD ["npm", "run", "worker:video"]
+ENTRYPOINT ["node_modules/.bin/tsx", "src/worker/video-worker.ts"]

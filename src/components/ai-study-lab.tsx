@@ -15,6 +15,7 @@ import {
   LoaderCircle,
   Maximize2,
   Play,
+  Volume2,
   RotateCcw,
   Save,
   Sparkles,
@@ -28,6 +29,11 @@ import type { StudyLabAction, StudyLabOutput } from "@/lib/study-lab-validation"
 import { DURATION_TIER_CONFIG, type VideoDurationTier, type VideoSourceType } from "@/lib/video-storyboard";
 import { VIDEO_THEME_LIST, type VideoThemeId } from "@/lib/video-themes";
 import { cleanFlashcardText } from "@/lib/clean-flashcard";
+import {
+  DEFAULT_GEMINI_NARRATOR_VOICE,
+  GEMINI_NARRATOR_VOICES,
+  type GeminiNarratorVoice,
+} from "@/lib/video-narrator-voices";
 
 type LabAction = StudyLabAction | "video";
 
@@ -114,6 +120,13 @@ export function AiStudyLab({
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoDuration, setVideoDuration] = useState<VideoDurationTier>("short");
   const [videoThemeId, setVideoThemeId] = useState<VideoThemeId | "auto">("auto");
+  const [narratorVoice, setNarratorVoice] = useState<GeminiNarratorVoice>(DEFAULT_GEMINI_NARRATOR_VOICE);
+  const [previewVoice, setPreviewVoice] = useState<GeminiNarratorVoice | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [voicePreviewError, setVoicePreviewError] = useState("");
+  const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
+  const previewUrlsRef = useRef(new Map<GeminiNarratorVoice, string>());
+  const previewRequestRef = useRef(0);
   const [videoInstructions, setVideoInstructions] = useState("");
   const videoFileInputRef = useRef<HTMLInputElement | null>(null);
   const [difficulty, setDifficulty] = useState("standard");
@@ -144,6 +157,57 @@ export function AiStudyLab({
   const [activeCardsMastered, setActiveCardsMastered] = useState(0);
   const [cardSlideDir, setCardSlideDir] = useState<"next" | "prev">("next");
   const [cardKnowBurst, setCardKnowBurst] = useState(0);
+
+  useEffect(() => () => {
+    previewRequestRef.current += 1;
+    audioPreviewRef.current?.pause();
+    for (const url of previewUrlsRef.current.values()) URL.revokeObjectURL(url);
+    previewUrlsRef.current.clear();
+  }, []);
+
+  async function previewNarratorVoice(voice: GeminiNarratorVoice) {
+    const requestId = ++previewRequestRef.current;
+    audioPreviewRef.current?.pause();
+    audioPreviewRef.current = null;
+    if (previewVoice === voice) {
+      setPreviewVoice(null);
+      setPreviewLoading(false);
+      return;
+    }
+    setPreviewVoice(voice);
+    setPreviewLoading(true);
+    setVoicePreviewError("");
+    try {
+      let audioUrl = previewUrlsRef.current.get(voice);
+      if (!audioUrl) {
+        const response = await fetch("/api/video-studio/voice-preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ voice }),
+        });
+        if (!response.ok) throw new Error(await responseError(response, "Could not preview this narrator."));
+        audioUrl = URL.createObjectURL(await response.blob());
+        previewUrlsRef.current.set(voice, audioUrl);
+      }
+      if (requestId !== previewRequestRef.current) return;
+      const audio = new Audio(audioUrl);
+      audioPreviewRef.current = audio;
+      audio.onended = () => {
+        if (requestId === previewRequestRef.current) {
+          setPreviewVoice(null);
+          setPreviewLoading(false);
+        }
+      };
+      await audio.play();
+      if (requestId === previewRequestRef.current) setPreviewLoading(false);
+    } catch (previewError) {
+      if (requestId === previewRequestRef.current) {
+        setPreviewVoice(null);
+        setPreviewLoading(false);
+        setVoicePreviewError(previewError instanceof Error ? previewError.message : "Could not preview this narrator.");
+      }
+    }
+  }
 
   useEffect(() => {
     if (!quizFullscreen && !flashcardsFullscreen && !documentModalOpen) return;
@@ -266,6 +330,7 @@ export function AiStudyLab({
           form.append("instructions", videoInstructions.trim());
           form.append("selectedDuration", videoDuration);
           form.append("themeId", videoThemeId);
+          form.append("narratorVoice", narratorVoice);
           response = await fetch("/api/video-studio", {
             method: "POST",
             body: form,
@@ -281,6 +346,7 @@ export function AiStudyLab({
               instructions: videoInstructions.trim() || undefined,
               selectedDuration: videoDuration,
               themeId: videoThemeId,
+              narratorVoice,
             }),
           });
         }
@@ -655,6 +721,52 @@ export function AiStudyLab({
                         );
                       })}
                     </div>
+                  </div>
+
+                  <div>
+                    <span className="block text-[10px] font-extrabold text-[#5d5768]">NARRATOR VOICE</span>
+                    <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {Object.entries(GEMINI_NARRATOR_VOICES).map(([voice, details]) => {
+                        const voiceName = voice as GeminiNarratorVoice;
+                        const selected = narratorVoice === voiceName;
+                        return (
+                          <div
+                            key={voiceName}
+                            className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${selected
+                              ? "border-[#7259e8] bg-[#eeeaff] text-[#4f39b8] ring-1 ring-[#7259e8]/20"
+                              : "border-[#e7e3ec] bg-[#fbfaff] text-[#5d5768]"}`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setNarratorVoice(voiceName)}
+                              aria-pressed={selected}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <span className="block text-xs font-black">{voiceName}{selected ? " · Selected" : ""}</span>
+                              <span className="block text-[10px] font-semibold opacity-75">
+                                {details.gender} · {details.style}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void previewNarratorVoice(voiceName)}
+                              aria-label={previewVoice === voiceName ? `Stop ${voiceName} preview` : `Preview ${voiceName}`}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-current/15 bg-white/70 px-2.5 py-1.5 text-[10px] font-extrabold"
+                            >
+                              {previewLoading && previewVoice === voiceName
+                                ? <LoaderCircle className="size-3 animate-spin" />
+                                : <Volume2 className="size-3" />}
+                              {previewLoading && previewVoice === voiceName
+                                ? "Loading"
+                                : previewVoice === voiceName ? "Playing" : "Preview"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {voicePreviewError && (
+                      <p role="alert" className="mt-2 text-[10px] font-semibold text-[#b4413c]">{voicePreviewError}</p>
+                    )}
                   </div>
 
                   <div>
