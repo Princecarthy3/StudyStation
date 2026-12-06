@@ -57,12 +57,78 @@ import { MICROSOFT_STORE_URL } from "@/lib/windows-download";
 
 const waveform = [18, 30, 46, 22, 58, 36, 68, 42, 24, 52, 76, 44, 62, 26, 54, 70, 40, 22, 48, 32, 64, 42, 26, 38];
 
+const HERO_SLIDES = [
+  {
+    phrase: "course mastery",
+    description:
+      "Record or upload your lectures and turn them into clear AI notes, 3D flashcards, and practice quizzes in seconds.",
+  },
+  {
+    phrase: "clear AI notes",
+    description:
+      "Capture live class audio or upload slides and PDFs to immediately unlock organized summaries, key terms, and wide reading view.",
+  },
+  {
+    phrase: "HD video lessons",
+    description:
+      "Choose a slide theme in AI Study Lab to generate narrated educational videos ready for full-screen playback in Video Studio.",
+  },
+  {
+    phrase: "3D flashcards & quizzes",
+    description:
+      "Build active recall with animated flip cards, spaced repetition, and full-screen practice tests with custom timers.",
+  },
+  {
+    phrase: "live peer discussions",
+    description:
+      "Chat with coursemates in full-screen group threads, share lecture resources, and jump straight into live peer study calls.",
+  },
+  {
+    phrase: "smart study schedules",
+    description:
+      "Keep deadlines, timetable events, daily revision streaks, and your 24/7 course-grounded AI tutor in one organized workspace.",
+  },
+] as const;
+
 type InteractiveTab = "studio" | "lab" | "planner" | "groups" | "calls";
 
 export default function LandingPage() {
   const [activeTab, setActiveTab] = useState<InteractiveTab>("studio");
   const [activeQuizOption, setActiveQuizOption] = useState<number | null>(1);
   const [flashcardFlipped, setFlashcardFlipped] = useState(false);
+  const [heroSlideIdx, setHeroSlideIdx] = useState(0);
+  const [typedText, setTypedText] = useState<string>(HERO_SLIDES[0].phrase);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+
+    const currentPhrase = HERO_SLIDES[heroSlideIdx].phrase;
+    let delay = isDeleting ? 26 : 48;
+
+    if (!isDeleting && typedText === currentPhrase) {
+      delay = 2200;
+    } else if (isDeleting && typedText === "") {
+      delay = 260;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (!isDeleting && typedText === currentPhrase) {
+        setIsDeleting(true);
+      } else if (!isDeleting) {
+        setTypedText(currentPhrase.slice(0, typedText.length + 1));
+      } else if (typedText.length > 0) {
+        setTypedText(currentPhrase.slice(0, typedText.length - 1));
+      } else {
+        setIsDeleting(false);
+        setHeroSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
+      }
+    }, delay);
+
+    return () => window.clearTimeout(timer);
+  }, [heroSlideIdx, isDeleting, typedText]);
 
   useEffect(() => {
     if (!("IntersectionObserver" in window)) return;
@@ -98,24 +164,17 @@ export default function LandingPage() {
       {/* Hero Section */}
       <section className="hero-glow soft-grid relative border-b border-[#ebe8f3]/80 px-5 pb-20 pt-16 sm:pt-24 lg:pb-32 lg:pt-28">
         <div className="relative z-10 mx-auto max-w-[1240px] text-center">
-          {/* Glass Top Badge */}
-          <div className="fade-up mx-auto inline-flex items-center gap-2.5 rounded-full border border-[#dcd6ff]/80 bg-white px-4 py-2 text-[12px] font-extrabold text-[#5d48ca] shadow-[0_8px_30px_rgba(114,89,232,0.12)]">
-            <span className="grid size-5 place-items-center rounded-full bg-gradient-to-tr from-[#7259e8] to-[#9b83ff] text-white shadow-sm">
-              <Sparkles className="size-3" />
-            </span>
-            <span>Next-Gen University Study Platform</span>
-            <span className="hidden text-[#a29bbf] sm:inline">|</span>
-            <span className="hidden font-semibold text-[#665e7d] sm:inline">Lectures • Study Tools • Peer Groups</span>
-            <ArrowRight className="size-3.5 text-[#7259e8]" />
-          </div>
-
           {/* Hero Headline */}
-          <h1 className="fade-up mx-auto mt-7 max-w-[960px] text-balance text-[36px] font-black leading-[1.12] tracking-[-1.2px] text-[#17132d] sm:text-[66px] sm:leading-[1.02] sm:tracking-[-4.2px] lg:text-[84px]">
-            <span className="block sm:inline">Every lecture, class & study group.</span>{" "}
-            <span className="mt-1 block text-[#7259e8] sm:mt-0 sm:inline">
+          <h1 className="fade-up mx-auto max-w-[980px] text-balance text-[36px] font-black leading-[1.12] tracking-[-1.2px] text-[#17132d] sm:text-[64px] sm:leading-[1.04] sm:tracking-[-3.8px] lg:text-[80px]">
+            <span className="block">Every lecture &amp; note</span>
+            <span className="mt-1.5 block min-h-[1.25em] text-[#7259e8] sm:mt-2">
               turned into{" "}
               <span className="relative inline-block">
-                mastery
+                <span>{typedText || "\u00A0"}</span>
+                <span
+                  aria-hidden="true"
+                  className="ml-0.5 inline-block h-[0.82em] w-[3px] translate-y-[0.06em] rounded-full bg-[#7259e8] animate-pulse sm:w-[4px]"
+                />
                 <span
                   aria-hidden="true"
                   className="pointer-events-none absolute -bottom-0.5 left-0 right-0 h-[0.35em] rounded-full bg-[#ffd868] opacity-90 -z-10 sm:-bottom-1 sm:h-[0.28em]"
@@ -125,8 +184,8 @@ export default function LandingPage() {
           </h1>
 
           {/* Subtitle */}
-          <p className="fade-up-delay mx-auto mt-6 max-w-[740px] text-balance text-[16px] leading-relaxed text-[#605a72] sm:text-[19px]">
-            Record or upload your lectures and turn them into clear notes, flashcards, and practice quizzes. Organize your semester with a personal study calendar, peer groups, and study calls.
+          <p className="fade-up-delay mx-auto mt-6 min-h-[3.2em] max-w-[740px] text-balance text-[16px] leading-relaxed text-[#605a72] transition-opacity duration-300 sm:text-[19px]">
+            {HERO_SLIDES[heroSlideIdx].description}
           </p>
 
           {/* CTAs */}

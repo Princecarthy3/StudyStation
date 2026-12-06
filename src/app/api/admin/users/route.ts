@@ -17,8 +17,8 @@ export async function GET(request: Request) {
     const query = searchParams.get("q")?.toLowerCase().trim() || "";
     const filter = searchParams.get("filter") || "all"; // all | onboarded | pending
 
-    // Fetch profiles, auth users, and lecture counts in parallel
-    const [profilesRes, authUsersRes, lecturesRes] = await Promise.all([
+    // Fetch profiles, auth users, lecture counts, and video counts in parallel
+    const [profilesRes, authUsersRes, lecturesRes, videosRes] = await Promise.all([
       adminClient
         .from("profiles")
         .select(
@@ -27,6 +27,7 @@ export async function GET(request: Request) {
         .order("created_at", { ascending: false }),
       adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 }),
       adminClient.from("lectures").select("id, user_id"),
+      adminClient.from("video_generations").select("id, user_id, generation_status"),
     ]);
 
     // Map lecture counts by user
@@ -34,6 +35,18 @@ export async function GET(request: Request) {
     if (lecturesRes.data) {
       for (const l of lecturesRes.data) {
         lectureCounts.set(l.user_id, (lectureCounts.get(l.user_id) || 0) + 1);
+      }
+    }
+
+    // Map video counts by user
+    const videoCounts = new Map<string, number>();
+    const completedVideoCounts = new Map<string, number>();
+    if (!videosRes.error && videosRes.data) {
+      for (const v of videosRes.data) {
+        videoCounts.set(v.user_id, (videoCounts.get(v.user_id) || 0) + 1);
+        if (v.generation_status === "completed") {
+          completedVideoCounts.set(v.user_id, (completedVideoCounts.get(v.user_id) || 0) + 1);
+        }
       }
     }
 
@@ -56,6 +69,8 @@ export async function GET(request: Request) {
       onboardingComplete: boolean;
       workspaceTourCompleted: boolean;
       lecturesCount: number;
+      videosCount: number;
+      completedVideosCount: number;
       lastSignIn: string | null;
       emailConfirmed: boolean;
       createdAt: string;
@@ -83,6 +98,8 @@ export async function GET(request: Request) {
           onboardingComplete: Boolean(profile.onboarding_complete),
           workspaceTourCompleted: Boolean(profile.onboarding_complete),
           lecturesCount: lectureCounts.get(profile.id) || 0,
+          videosCount: videoCounts.get(profile.id) || 0,
+          completedVideosCount: completedVideoCounts.get(profile.id) || 0,
           lastSignIn: authUser.last_sign_in_at || null,
           emailConfirmed: Boolean(authUser.email_confirmed_at),
           createdAt: profile.created_at || authUser.created_at,
@@ -103,6 +120,8 @@ export async function GET(request: Request) {
           onboardingComplete: false,
           workspaceTourCompleted: false,
           lecturesCount: lectureCounts.get(authUser.id) || 0,
+          videosCount: videoCounts.get(authUser.id) || 0,
+          completedVideosCount: completedVideoCounts.get(authUser.id) || 0,
           lastSignIn: authUser.last_sign_in_at || null,
           emailConfirmed: Boolean(authUser.email_confirmed_at),
           createdAt: authUser.created_at,
@@ -127,6 +146,8 @@ export async function GET(request: Request) {
           onboardingComplete: Boolean(profile.onboarding_complete),
           workspaceTourCompleted: Boolean(profile.onboarding_complete),
           lecturesCount: lectureCounts.get(profile.id) || 0,
+          videosCount: videoCounts.get(profile.id) || 0,
+          completedVideosCount: completedVideoCounts.get(profile.id) || 0,
           lastSignIn: null,
           emailConfirmed: false,
           createdAt: profile.created_at,

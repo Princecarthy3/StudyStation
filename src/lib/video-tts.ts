@@ -22,11 +22,11 @@ export type SynthesizedAudio = {
   extension: "mp3" | "wav";
   durationSeconds: number;
   provider: Exclude<TtsProviderKind, "none">;
+  model?: string;
+  voiceName?: string;
 };
 
 const GEMINI_TTS_MODELS = [
-  "gemini-3.8-flash-lite-tts",
-  "gemini-3.8-flash-tts",
   "gemini-2.5-flash-preview-tts",
   "gemini-3.1-flash-tts-preview",
 ];
@@ -271,25 +271,20 @@ export function estimateMp3DurationSeconds(buffer: Buffer, textFallback: string)
   return Math.max(4, Math.round((words / 145) * 60 * 10) / 10);
 }
 
-async function synthesizeWithGeminiTts(text: string, config: TtsConfig): Promise<SynthesizedAudio> {
+async function synthesizeWithGeminiModel(
+  text: string,
+  model: string,
+  voiceName: string
+): Promise<SynthesizedAudio> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is not configured.");
   }
 
-  const preferredModel = process.env.GEMINI_TTS_MODEL?.trim();
-  const candidates = Array.from(
-    new Set(preferredModel ? [preferredModel, ...GEMINI_TTS_MODELS] : GEMINI_TTS_MODELS)
-  ).filter((m) => !isModelCoolingDown(m));
+  const maxAttempts = 3;
+  let lastError = "Unknown Gemini TTS error";
 
-  if (candidates.length === 0) {
-    throw new Error("All Gemini TTS models are cooling down after quota limits.");
-  }
-
-  const voiceName = config.voiceName || "Kore";
-  const errors: string[] = [];
-
-  for (const model of candidates) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       const response = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -317,7 +312,7 @@ async function synthesizeWithGeminiTts(text: string, config: TtsConfig): Promise
               },
             },
           }),
-          signal: AbortSignal.timeout(18_000),
+          signal: AbortSignal.timeout(22_000),
         }
       );
 
@@ -334,25 +329,37 @@ async function synthesizeWithGeminiTts(text: string, config: TtsConfig): Promise
 
       if (!response.ok) {
         const msg = data?.error?.message ?? `HTTP ${response.status}`;
-        errors.push(`${model}: ${msg}`);
+        lastError = `${model}: ${msg}`;
         if (
           response.status === 429 &&
           /free_tier_requests|limit:\s*0|per day/i.test(msg)
         ) {
           markModelCooldown(model, 2 * 60 * 60 * 1000);
-        } else if (response.status === 429) {
-          markModelCooldown(model, 2 * 60 * 1000);
-        } else if (response.status === 404 || response.status === 400) {
-          markModelCooldown(model, 30 * 60 * 1000);
+          break;
         }
-        continue;
+        if (response.status === 404 || response.status === 400) {
+          markModelCooldown(model, 30 * 60 * 1000);
+          break;
+        }
+        if (response.status === 429 || response.status >= 500) {
+          if (attempt < maxAttempts - 1) {
+            await new Promise((r) => setTimeout(r, 1400 * (attempt + 1)));
+            continue;
+          }
+          markModelCooldown(model, 2 * 60 * 1000);
+        }
+        break;
       }
 
       const inline = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
       if (!inline?.data) {
-        errors.push(`${model}: returned no audio data`);
-        markModelCooldown(model, 30 * 60 * 1000);
-        continue;
+        lastError = `${model}: returned no audio data`;
+        if (attempt < maxAttempts - 1) {
+          await new Promise((r) => setTimeout(r, 1000));
+          continue;
+        }
+        markModelCooldown(model, 10 * 60 * 1000);
+        break;
       }
 
       const rawBuffer = Buffer.from(inline.data, "base64");
@@ -366,6 +373,8 @@ async function synthesizeWithGeminiTts(text: string, config: TtsConfig): Promise
           extension: "wav",
           durationSeconds,
           provider: "gemini",
+          model,
+          voiceName,
         };
       }
 
@@ -377,6 +386,8 @@ async function synthesizeWithGeminiTts(text: string, config: TtsConfig): Promise
           extension: "mp3",
           durationSeconds,
           provider: "gemini",
+          model,
+          voiceName,
         };
       }
 
@@ -393,9 +404,38 @@ async function synthesizeWithGeminiTts(text: string, config: TtsConfig): Promise
         extension: "wav",
         durationSeconds,
         provider: "gemini",
+        model,
+        voiceName,
       };
     } catch (err) {
-      errors.push(`${model}: ${err instanceof Error ? err.message : String(err)}`);
+      lastError = `${model}: ${err instanceof Error ? err.message : String(err)}`;
+      if (attempt < maxAttempts - 1) {
+        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+      }
+    }
+  }
+
+  throw new Error(lastError);
+}
+
+async function synthesizeWithGeminiTts(text: string, config: TtsConfig): Promise<SynthesizedAudio> {
+  const preferredModel = process.env.GEMINI_TTS_MODEL?.trim();
+  const candidates = Array.from(
+    new Set(preferredModel ? [preferredModel, ...GEMINI_TTS_MODELS] : GEMINI_TTS_MODELS)
+  ).filter((m) => !isModelCoolingDown(m));
+
+  if (candidates.length === 0) {
+    throw new Error("All Gemini TTS models are cooling down after quota limits.");
+  }
+
+  const voiceName = config.voiceName || "Kore";
+  const errors: string[] = [];
+
+  for (const model of candidates) {
+    try {
+      return await synthesizeWithGeminiModel(text, model, voiceName);
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -567,9 +607,11 @@ export type SceneNarrationResult = {
 };
 
 /**
- * Synthesizes narration audio for all scenes in one coordinated pass:
- * 1) Uses configured cloud TTS (with fast quota/failure cooldowns)
- * 2) Immediately falls back to batch Windows System.Speech if any scene is unvoiced or throttled
+ * Synthesizes narration audio for all scenes locked strictly to ONE consistent voice:
+ * 1) Probes Scene 0 once to lock a single provider + model + voiceName for the entire video
+ * 2) Synthesizes all remaining scenes with that exact locked model + voiceName sequentially
+ * 3) If any scene cannot be completed with the locked cloud voice, falls back UNIFORMLY for
+ *    ALL scenes to the consistent local voice (or vice versa) so the voice never changes mid-video.
  */
 export async function synthesizeBatchSceneNarrations(
   narrationTexts: string[]
@@ -585,49 +627,78 @@ export async function synthesizeBatchSceneNarrations(
     return results;
   }
 
-  const missingForSystemFallback: Array<{ index: number; text: string }> = [];
+  const nonEmptyIndices = cleaned
+    .map((text, index) => ({ index, text }))
+    .filter((item) => Boolean(item.text));
+
+  if (nonEmptyIndices.length === 0) {
+    return results;
+  }
 
   if (config.provider === "system") {
-    for (let i = 0; i < cleaned.length; i++) {
-      if (cleaned[i]) missingForSystemFallback.push({ index: i, text: cleaned[i] });
+    if (canUseWindowsSpeech()) {
+      const localAudio = await synthesizeBatchWithWindowsSpeech(nonEmptyIndices);
+      for (const item of nonEmptyIndices) {
+        const audio = localAudio.get(item.index) ?? null;
+        results[item.index] = {
+          audio: audio ? { ...audio, model: "sapi", voiceName: config.voiceName } : null,
+          hash: hashes[item.index],
+        };
+      }
     }
-  } else {
-    // Cloud TTS in small concurrent batches; abort hammering cloud as soon as daily quota triggers cooldown
-    for (let i = 0; i < cleaned.length; i += 3) {
-      const batch = [i, i + 1, i + 2].filter((idx) => idx < cleaned.length && cleaned[idx]);
-      await Promise.all(
-        batch.map(async (idx) => {
-          const text = cleaned[idx];
-          try {
-            let audio: SynthesizedAudio;
-            if (config.provider === "google") {
-              audio = await synthesizeWithGoogleTts(text, config);
-            } else if (config.provider === "openai") {
-              audio = await synthesizeWithOpenAiTts(text, config);
-            } else {
-              audio = await synthesizeWithGeminiTts(text, config);
-            }
-            results[idx] = { audio, hash: hashes[idx] };
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            results[idx] = { audio: null, warning: msg, hash: hashes[idx] };
-            missingForSystemFallback.push({ index: idx, text });
-          }
-        })
-      );
+    return results;
+  }
+
+  let lockedGeminiModel: string | null = null;
+  let allLockedSucceeded = true;
+  const lockedVoice = config.voiceName || "Kore";
+
+  for (const item of nonEmptyIndices) {
+    try {
+      let audio: SynthesizedAudio;
+      if (config.provider === "google") {
+        audio = await synthesizeWithGoogleTts(item.text, config);
+      } else if (config.provider === "openai") {
+        audio = await synthesizeWithOpenAiTts(item.text, config);
+      } else if (lockedGeminiModel) {
+        audio = await synthesizeWithGeminiModel(item.text, lockedGeminiModel, lockedVoice);
+      } else {
+        audio = await synthesizeWithGeminiTts(item.text, config);
+        lockedGeminiModel = audio.model ?? GEMINI_TTS_MODELS[0];
+      }
+      results[item.index] = {
+        audio: {
+          ...audio,
+          voiceName: audio.voiceName || config.voiceName,
+          model: audio.model || lockedGeminiModel || config.provider,
+        },
+        hash: hashes[item.index],
+      };
+      // Gentle pacing prevents per-minute RPM bursts that trigger voice switching
+      if (config.provider === "gemini" && nonEmptyIndices.length > 1) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      results[item.index] = { audio: null, warning: msg, hash: hashes[item.index] };
+      allLockedSucceeded = false;
+      break;
     }
   }
 
-  if (missingForSystemFallback.length > 0 && canUseWindowsSpeech()) {
+  // Never mix two different voices/providers in one video:
+  // If any scene failed on the locked cloud voice, synthesize ALL scenes uniformly with Windows Speech.
+  if (!allLockedSucceeded && canUseWindowsSpeech()) {
     try {
-      const localAudio = await synthesizeBatchWithWindowsSpeech(missingForSystemFallback);
-      for (const item of missingForSystemFallback) {
+      const localAudio = await synthesizeBatchWithWindowsSpeech(nonEmptyIndices);
+      const uniformFallbackVoice = process.env.VIDEO_TTS_VOICE?.trim() || "Microsoft Zira Desktop";
+      for (const item of nonEmptyIndices) {
         const audio = localAudio.get(item.index);
         if (audio) {
           results[item.index] = {
-            audio,
+            audio: { ...audio, model: "sapi", voiceName: uniformFallbackVoice },
             warning: results[item.index].warning
-              ? `${results[item.index].warning} (used local voice fallback)`
+              ? `${results[item.index].warning} (switched entire video to single fallback voice)`
               : undefined,
             hash: hashes[item.index],
           };
@@ -635,7 +706,7 @@ export async function synthesizeBatchSceneNarrations(
       }
     } catch (err) {
       const fallbackMsg = err instanceof Error ? err.message : String(err);
-      for (const item of missingForSystemFallback) {
+      for (const item of nonEmptyIndices) {
         if (!results[item.index].audio) {
           results[item.index].warning = [results[item.index].warning, fallbackMsg]
             .filter(Boolean)

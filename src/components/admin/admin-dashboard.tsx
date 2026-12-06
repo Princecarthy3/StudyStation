@@ -35,7 +35,9 @@ import {
   CornerDownRight,
   Mail,
   Check,
+  Film,
 } from "lucide-react";
+import { SleekLoader } from "@/components/sleek-loader";
 
 type OverviewData = {
   metrics: {
@@ -138,6 +140,8 @@ type Student = {
   onboardingComplete: boolean;
   workspaceTourCompleted: boolean;
   lecturesCount: number;
+  videosCount?: number;
+  completedVideosCount?: number;
   lastSignIn: string | null;
   createdAt: string;
 };
@@ -167,6 +171,37 @@ type AiRun = {
   model: string;
   errorCode: string | null;
   createdAt: string;
+};
+
+type VideoRun = {
+  id: string;
+  userId: string;
+  studentName: string;
+  studentEmail: string;
+  studentUniversity: string;
+  title: string;
+  subject: string | null;
+  sourceType: string;
+  sourceFileName: string | null;
+  selectedDuration: string;
+  actualDurationSeconds: number | null;
+  generationStatus: string;
+  renderProgress: number;
+  themeId: string;
+  sceneCount: number;
+  voiceProvider: string | null;
+  voiceName: string | null;
+  model: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+};
+
+type VideoSummary = {
+  total: number;
+  completed: number;
+  failed: number;
+  processing: number;
+  totalMinutes: number;
 };
 
 type Review = {
@@ -239,6 +274,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
   // Loading states
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [actionMessage, setActionMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
 
   // Data states
@@ -246,6 +282,18 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
   const [students, setStudents] = useState<Student[]>([]);
   const [lectures, setLectures] = useState<LectureItem[]>([]);
   const [aiRuns, setAiRuns] = useState<AiRun[]>([]);
+  const [videoRuns, setVideoRuns] = useState<VideoRun[]>([]);
+  const [videoSummary, setVideoSummary] = useState<VideoSummary>({
+    total: 0,
+    completed: 0,
+    failed: 0,
+    processing: 0,
+    totalMinutes: 0,
+  });
+  const [videoSearch, setVideoSearch] = useState("");
+  const [inspectStudentVideos, setInspectStudentVideos] = useState<Student | null>(null);
+  const [studentVideos, setStudentVideos] = useState<VideoRun[]>([]);
+  const [loadingStudentVideos, setLoadingStudentVideos] = useState(false);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [reports, setReports] = useState<ModerationReport[]>([]);
   const [reportFilter, setReportFilter] = useState<"all" | "pending" | "resolved" | "dismissed">("all");
@@ -333,16 +381,39 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
     }
   }, [lectureSearch, lectureStatusFilter, lectureSourceFilter]);
 
-  // Fetch AI runs
+  // Fetch AI runs + Video generation tracking
   const fetchAiRuns = useCallback(async () => {
     try {
-      const res = await fetch("/api/admin/ai-generations?limit=60");
-      const data = await res.json();
-      if (data.items) setAiRuns(data.items);
+      const [aiRes, vidRes] = await Promise.all([
+        fetch("/api/admin/ai-generations?limit=60"),
+        fetch("/api/admin/video-generations?limit=100"),
+      ]);
+      const aiData = await aiRes.json();
+      if (aiData.items) setAiRuns(aiData.items);
+      const vidData = await vidRes.json();
+      if (vidData.videos) setVideoRuns(vidData.videos);
+      if (vidData.summary) setVideoSummary(vidData.summary);
     } catch (err) {
-      console.error("AI error", err);
+      console.error("AI/Video tracking error", err);
     }
   }, []);
+
+  const handleInspectStudentVideos = async (student: Student) => {
+    setInspectStudentVideos(student);
+    setLoadingStudentVideos(true);
+    setStudentVideos([]);
+    try {
+      const res = await fetch(
+        `/api/admin/video-generations?userId=${encodeURIComponent(student.id)}&limit=100`
+      );
+      const data = await res.json();
+      if (data.videos) setStudentVideos(data.videos);
+    } catch {
+      showToast("Could not load user video generations.", "error");
+    } finally {
+      setLoadingStudentVideos(false);
+    }
+  };
 
   // Fetch reviews
   const fetchReviews = useCallback(async () => {
@@ -411,12 +482,13 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
 
   // Sign out
   const handleLogout = async () => {
+    setLoggingOut(true);
     try {
       await fetch("/api/admin/auth", { method: "DELETE" });
-      router.push("/");
+      router.push("/auth/login");
       router.refresh();
     } catch {
-      router.push("/");
+      router.push("/auth/login");
     }
   };
 
@@ -1174,6 +1246,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                         <th className="py-3 px-4">Email</th>
                         <th className="py-3 px-4">University & Country</th>
                         <th className="py-3 px-4">Lectures</th>
+                        <th className="py-3 px-4">Videos</th>
                         <th className="py-3 px-4">Status</th>
                         <th className="py-3 px-4">Registered</th>
                         <th className="py-3 px-4 text-right">Actions</th>
@@ -1203,6 +1276,17 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                             </span>
                           </td>
                           <td className="py-3 px-4">
+                            <button
+                              type="button"
+                              onClick={() => void handleInspectStudentVideos(student)}
+                              className="inline-flex items-center gap-1.5 font-semibold text-indigo-300 hover:text-white px-2 py-0.5 rounded-md bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/25 transition-colors cursor-pointer"
+                              title="View generated videos for this user"
+                            >
+                              <Film className="w-3 h-3" />
+                              <span>{student.videosCount ?? 0}</span>
+                            </button>
+                          </td>
+                          <td className="py-3 px-4">
                             <span
                               className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                                 student.onboardingComplete
@@ -1217,17 +1301,26 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                             {new Date(student.createdAt).toLocaleDateString()}
                           </td>
                           <td className="py-3 px-4 text-right">
-                            <button
-                              onClick={() => {
-                                setBroadcastTarget("user");
-                                setBroadcastTargetUserId(student.id);
-                                setBroadcastTitle(`Notice for ${student.fullName}`);
-                                setActiveTab("broadcast");
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 text-indigo-300 hover:text-indigo-200 transition-colors text-[11px] cursor-pointer"
-                            >
-                              Notify
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleInspectStudentVideos(student)}
+                                className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 transition-colors text-[11px] cursor-pointer"
+                              >
+                                Videos
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setBroadcastTarget("user");
+                                  setBroadcastTargetUserId(student.id);
+                                  setBroadcastTitle(`Notice for ${student.fullName}`);
+                                  setActiveTab("broadcast");
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 text-indigo-300 hover:text-indigo-200 transition-colors text-[11px] cursor-pointer"
+                              >
+                                Notify
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1450,6 +1543,126 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              </div>
+
+              {/* Video Studio Generations Audit */}
+              <div className="pt-4 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
+                      <Film className="w-4 h-4 text-indigo-400" />
+                      <span>Video Studio Generations</span>
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Track generated educational videos, durations, voices, and render status per student
+                    </p>
+                  </div>
+                  <div className="relative w-full sm:w-64">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={videoSearch}
+                      onChange={(e) => setVideoSearch(e.target.value)}
+                      placeholder="Filter by student or title..."
+                      className="w-full bg-[#101422] border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="p-4 rounded-xl bg-[#0f1320] border border-white/[0.08]">
+                    <p className="text-[11px] font-semibold text-slate-400 uppercase">Total Videos</p>
+                    <p className="text-2xl font-bold text-white mt-1">{videoSummary.total}</p>
+                  </div>
+                  <div className="p-4 rounded-xl bg-[#0f1320] border border-white/[0.08]">
+                    <p className="text-[11px] font-semibold text-emerald-400 uppercase">Completed</p>
+                    <p className="text-2xl font-bold text-emerald-300 mt-1">{videoSummary.completed}</p>
+                  </div>
+                  <div className="p-4 rounded-xl bg-[#0f1320] border border-white/[0.08]">
+                    <p className="text-[11px] font-semibold text-red-400 uppercase">Failed</p>
+                    <p className="text-2xl font-bold text-red-300 mt-1">{videoSummary.failed}</p>
+                  </div>
+                  <div className="p-4 rounded-xl bg-[#0f1320] border border-white/[0.08]">
+                    <p className="text-[11px] font-semibold text-indigo-400 uppercase">Total Minutes</p>
+                    <p className="text-2xl font-bold text-indigo-300 mt-1">{videoSummary.totalMinutes}m</p>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[#0f1320]/90 border border-white/[0.08] overflow-hidden backdrop-blur-xl">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-white/[0.02] border-b border-white/[0.06] text-slate-400 uppercase text-[10px] tracking-wider">
+                        <tr>
+                          <th className="py-3 px-4">Video Lesson</th>
+                          <th className="py-3 px-4">Student</th>
+                          <th className="py-3 px-4">Source / Voice</th>
+                          <th className="py-3 px-4">Status</th>
+                          <th className="py-3 px-4">Duration</th>
+                          <th className="py-3 px-4 text-right">Created</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/[0.04]">
+                        {videoRuns
+                          .filter((v) => {
+                            const q = videoSearch.trim().toLowerCase();
+                            if (!q) return true;
+                            return (
+                              v.title.toLowerCase().includes(q) ||
+                              v.studentName.toLowerCase().includes(q) ||
+                              v.studentEmail.toLowerCase().includes(q) ||
+                              (v.subject || "").toLowerCase().includes(q)
+                            );
+                          })
+                          .map((vid) => (
+                            <tr key={vid.id} className="hover:bg-white/[0.02] transition-colors">
+                              <td className="py-3 px-4">
+                                <p className="font-semibold text-white truncate max-w-[220px]">{vid.title}</p>
+                                {vid.subject && (
+                                  <p className="text-[10px] text-slate-400 truncate max-w-[220px]">{vid.subject}</p>
+                                )}
+                                {vid.errorMessage && (
+                                  <p className="text-[10px] text-red-300 mt-0.5 line-clamp-1">{vid.errorMessage}</p>
+                                )}
+                              </td>
+                              <td className="py-3 px-4">
+                                <p className="text-slate-200 font-medium">{vid.studentName}</p>
+                                <p className="text-[10px] text-slate-500 font-mono">{vid.studentEmail}</p>
+                              </td>
+                              <td className="py-3 px-4 text-slate-300 text-[11px]">
+                                <span className="capitalize">{vid.sourceType}</span>
+                                {vid.voiceName && (
+                                  <span className="block text-[10px] text-slate-400">
+                                    Voice: {vid.voiceName}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4">
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                    vid.generationStatus === "completed"
+                                      ? "bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"
+                                      : vid.generationStatus === "failed"
+                                        ? "bg-red-500/10 text-red-300 border border-red-500/20"
+                                        : "bg-indigo-500/10 text-indigo-300 border border-indigo-500/20"
+                                  }`}
+                                >
+                                  {vid.generationStatus === "rendering"
+                                    ? `rendering (${vid.renderProgress}%)`
+                                    : vid.generationStatus}
+                                </span>
+                              </td>
+                              <td className="py-3 px-4 text-slate-300">
+                                {vid.actualDurationSeconds ? `${vid.actualDurationSeconds}s` : vid.selectedDuration}
+                              </td>
+                              <td className="py-3 px-4 text-right text-slate-400 text-[11px]">
+                                {new Date(vid.createdAt).toLocaleString()}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             </div>
@@ -2117,6 +2330,89 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
               </div>
             </form>
           </div>
+        </div>
+      )}
+      {inspectStudentVideos && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl rounded-2xl bg-[#0f1320] border border-white/10 p-6 space-y-4 shadow-2xl max-h-[85vh] flex flex-col">
+            <div className="flex items-start justify-between gap-4 border-b border-white/[0.06] pb-3 shrink-0">
+              <div>
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <Film className="w-4 h-4 text-indigo-400" />
+                  <span>Video Generations · {inspectStudentVideos.fullName}</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {inspectStudentVideos.email} · {studentVideos.length} video lesson{studentVideos.length === 1 ? "" : "s"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectStudentVideos(null)}
+                className="p-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
+              {loadingStudentVideos ? (
+                <div className="py-12 text-center text-xs text-slate-400">Loading video history…</div>
+              ) : studentVideos.length === 0 ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  This student has not generated any videos yet.
+                </div>
+              ) : (
+                studentVideos.map((vid) => (
+                  <div
+                    key={vid.id}
+                    className="rounded-xl bg-white/[0.03] border border-white/[0.07] p-3.5 text-xs space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-white truncate">{vid.title}</p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          {vid.subject || "Study Lesson"} · {vid.sourceType}
+                          {vid.actualDurationSeconds ? ` · ${vid.actualDurationSeconds}s` : ` · ${vid.selectedDuration}`}
+                          {vid.sceneCount > 0 ? ` · ${vid.sceneCount} scenes` : ""}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          vid.generationStatus === "completed"
+                            ? "bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"
+                            : vid.generationStatus === "failed"
+                              ? "bg-red-500/10 text-red-300 border border-red-500/20"
+                              : "bg-indigo-500/10 text-indigo-300 border border-indigo-500/20"
+                        }`}
+                      >
+                        {vid.generationStatus}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
+                      <span>
+                        Theme: {vid.themeId}
+                        {vid.voiceName ? ` · Voice: ${vid.voiceName}` : ""}
+                        {vid.model ? ` · ${vid.model}` : ""}
+                      </span>
+                      <span>{new Date(vid.createdAt).toLocaleString()}</span>
+                    </div>
+                    {vid.errorMessage && (
+                      <p className="text-[11px] text-red-300 bg-red-500/10 border border-red-500/20 rounded-lg px-2.5 py-1.5">
+                        {vid.errorMessage}
+                      </p>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {loggingOut && (
+        <div className="fixed inset-0 z-[300]">
+          <SleekLoader label="Signing out safely…" />
         </div>
       )}
     </div>

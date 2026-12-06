@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Camera, Check, LoaderCircle, LogOut, Moon, Sun, Trash2, UserRound, X } from "lucide-react";
@@ -11,6 +12,7 @@ import type { ThemePreference } from "@/components/theme-provider";
 import { NotificationPreferences } from "@/components/notification-preferences";
 import { WindowsIntegrationSettings } from "@/components/windows-integration-settings";
 import { WhatsAppFeedbackSection } from "@/components/whatsapp-feedback-section";
+import { SleekLoader } from "@/components/sleek-loader";
 
 type ProfileSettingsData = {
   fullName: string;
@@ -48,6 +50,7 @@ export function ProfileSettings({
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(false);
   const [saving, startSaving] = useTransition();
+  const [signingOut, setSigningOut] = useState(false);
   const [deleteDialog, setDeleteDialog] = useState(false);
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -99,6 +102,17 @@ export function ProfileSettings({
     setAvatarPreview(null);
     setMessage("Picture removal is ready. Save your profile to apply it.");
     setMessageIsError(false);
+  }
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    try {
+      await signOut();
+    } catch (err) {
+      setSigningOut(false);
+      setMessage(err instanceof Error ? err.message : "We couldn’t sign you out. Please try again.");
+      setMessageIsError(true);
+    }
   }
 
   function submitProfile(event: React.FormEvent<HTMLFormElement>) {
@@ -218,10 +232,26 @@ export function ProfileSettings({
     <section className="profile-panel rounded-[24px] border border-[#e9e5ef] bg-white p-5 sm:p-7">
       <div><h2 className="text-sm font-extrabold text-[#28233a]">Session & account</h2><p className="mt-1 text-xs text-[#85808d]">Sign out on this device or permanently remove your account.</p></div>
       <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-        <form action={signOut} className="flex-1"><button type="submit" className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#e5e1eb] px-4 text-xs font-extrabold text-[#4e485b] transition hover:bg-[#f8f7fa]"><LogOut className="size-4" />Sign out</button></form>
+        <button
+          type="button"
+          disabled={signingOut}
+          onClick={() => void handleSignOut()}
+          className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[#e5e1eb] px-4 text-xs font-extrabold text-[#4e485b] transition hover:bg-[#f8f7fa] disabled:opacity-60"
+        >
+          <LogOut className="size-4" />Sign out
+        </button>
         <button type="button" onClick={() => {setDeleteConfirmation(""); setDeleteDialog(true);}} className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[#f0d9d9] px-4 text-xs font-extrabold text-[#a44e48] transition hover:bg-[#fff5f4]"><Trash2 className="size-4" />Delete account</button>
       </div>
     </section>
+
+    {signingOut &&
+      typeof document !== "undefined" &&
+      createPortal(
+        <div className="fixed inset-0 z-[300]">
+          <SleekLoader label="Signing you out safely…" />
+        </div>,
+        document.body
+      )}
 
     {deleteDialog && <div className="fixed inset-0 z-[100] grid place-items-center bg-[#17132d]/55 p-4 backdrop-blur-sm"><section role="alertdialog" aria-modal="true" aria-labelledby="delete-account-title" className="w-full max-w-md rounded-[24px] bg-white p-5 shadow-2xl sm:p-6"><div className="flex items-start justify-between gap-4"><div><p className="text-[9px] font-black uppercase tracking-[.14em] text-[#b14f49]">Permanent action</p><h2 id="delete-account-title" className="mt-1 text-xl font-black text-[#28233a]">Delete your account?</h2></div><button type="button" aria-label="Close" onClick={() => setDeleteDialog(false)} className="grid size-8 place-items-center rounded-lg bg-[#f4f2f7]"><X className="size-4" /></button></div><p className="mt-3 text-xs leading-5 text-[#706a79]">This permanently deletes your StudyStation account and associated study data. This cannot be undone.</p><label className="mt-4 block text-xs font-bold text-[#625b6d]">Type DELETE to confirm<input autoFocus value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} className={inputClass} /></label><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setDeleteDialog(false)} className="h-10 rounded-xl px-4 text-xs font-bold text-[#777180]">Cancel</button><button type="button" onClick={() => void deleteAccount()} disabled={deleteConfirmation !== "DELETE" || deleting} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#ae4d48] px-4 text-xs font-extrabold text-white disabled:opacity-50">{deleting && <LoaderCircle className="size-4 animate-spin" />}Permanently delete</button></div></section></div>}
   </div>;
