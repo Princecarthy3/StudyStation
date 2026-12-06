@@ -73,7 +73,7 @@ const actionDescriptions: Record<LabAction, string> = {
   flashcards: "Create active-recall cards from the key ideas.",
   quiz: "Build a multiple-choice practice quiz with explanations.",
   simplify: "Rephrase a challenging passage in simpler language.",
-  video: "Generate an animated, narrated video lesson sent to Video Studio.",
+  video: "Animated narrated video lessons — Video Studio is coming soon.",
 };
 
 const initialActions: LabAction[] = ["flashcards", "quiz", "simplify", "video"];
@@ -241,6 +241,10 @@ export function AiStudyLab({
     setError("");
     setNotice("");
 
+    if (action === "video") {
+      setError("Video Studio is coming soon. The render worker is not hosted in production yet.");
+      return;
+    }
     if (action === "video") {
       if (videoSourceMode === "topic" && videoTopic.trim().length < 3) {
         setError("Enter a topic or concept (at least 3 characters).");
@@ -706,7 +710,7 @@ export function AiStudyLab({
                     ) : (
                       <>
                         <Film className="size-4" />
-                        Generate Video Lesson
+                        Coming soon
                       </>
                     )}
                   </button>
