@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Film,
   Layers3,
   LoaderCircle,
   Maximize2,
@@ -19,11 +20,16 @@ import {
   Sparkles,
   Timer,
   Trash2,
+  Upload,
   WandSparkles,
   X,
 } from "lucide-react";
 import type { StudyLabAction, StudyLabOutput } from "@/lib/study-lab-validation";
+import { DURATION_TIER_CONFIG, type VideoDurationTier, type VideoSourceType } from "@/lib/video-storyboard";
+import { VIDEO_THEME_LIST, type VideoThemeId } from "@/lib/video-themes";
 import { cleanFlashcardText } from "@/lib/clean-flashcard";
+
+type LabAction = StudyLabAction | "video";
 
 type LectureSource = {
   id: string;
@@ -50,25 +56,35 @@ type Generation = {
   created_at: string;
 };
 
-const actionLabels: Record<StudyLabAction, string> = {
+const actionLabels: Record<LabAction, string> = {
   summary: "Revision summary",
   explain: "Explain a concept",
   ask: "Ask from this lecture",
   flashcards: "Flashcards",
   quiz: "Practice quiz",
   simplify: "Simplify material",
+  video: "Video lesson",
 };
 
-const actionDescriptions: Record<StudyLabAction, string> = {
+const actionDescriptions: Record<LabAction, string> = {
   summary: "Get a structured overview, key terms, and a revision checklist.",
   explain: "Ask for a clear explanation of a concept from the selected lecture.",
   ask: "Ask a direct question and receive an answer grounded in the transcript.",
   flashcards: "Create active-recall cards from the key ideas.",
   quiz: "Build a multiple-choice practice quiz with explanations.",
   simplify: "Rephrase a challenging passage in simpler language.",
+  video: "Generate an animated, narrated video lesson sent to Video Studio.",
 };
 
-const initialActions: StudyLabAction[] = ["summary", "explain", "ask", "flashcards", "quiz", "simplify"];
+const initialActions: LabAction[] = ["flashcards", "quiz", "simplify", "video"];
+
+const VIDEO_INSTRUCTION_PRESETS = [
+  "Explain from scratch",
+  "Use simple language",
+  "Include practical examples",
+  "Include mathematical diagrams",
+  "Target first-year university students",
+];
 
 async function responseError(response: Response, fallback: string) {
   const data = await response.json().catch(() => null) as { error?: string } | null;
@@ -83,14 +99,23 @@ async function fetchStudyLabData() {
 
 export function AiStudyLab({
   onNavigate,
+  initialAction,
 }: {
-  onNavigate?: (view: "quizzes" | "flashcards" | "planner" | "notes") => void;
+  onNavigate?: (view: "quizzes" | "flashcards" | "planner" | "notes" | "video-studio", videoId?: string) => void;
+  initialAction?: LabAction | null;
 } = {}) {
   const [sources, setSources] = useState<LectureSource[]>([]);
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [selectedSource, setSelectedSource] = useState("");
   const [selectedId, setSelectedId] = useState("");
-  const [action, setAction] = useState<StudyLabAction>("summary");
+  const [action, setAction] = useState<LabAction>(initialAction || "flashcards");
+  const [videoSourceMode, setVideoSourceMode] = useState<VideoSourceType>("topic");
+  const [videoTopic, setVideoTopic] = useState("");
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoDuration, setVideoDuration] = useState<VideoDurationTier>("short");
+  const [videoThemeId, setVideoThemeId] = useState<VideoThemeId | "auto">("auto");
+  const [videoInstructions, setVideoInstructions] = useState("");
+  const videoFileInputRef = useRef<HTMLInputElement | null>(null);
   const [difficulty, setDifficulty] = useState("standard");
   const [questionType, setQuestionType] = useState<"multiple_choice" | "true_false" | "fill_in" | "mixed">("multiple_choice");
   const [count, setCount] = useState(8);
@@ -111,11 +136,14 @@ export function AiStudyLab({
   const [flashcardsFullscreen, setFlashcardsFullscreen] = useState(false);
   const [documentModalOpen, setDocumentModalOpen] = useState(false);
   const [quizMode, setQuizMode] = useState<"practice" | "test">("practice");
-  const [testTimeLeftSeconds, setTestTimeLeftSeconds] = useState(600);
+  const [timedDurationMinutes, setTimedDurationMinutes] = useState(15);
+  const [testTimeLeftSeconds, setTestTimeLeftSeconds] = useState(900);
   const [testTimerRunning, setTestTimerRunning] = useState(false);
   const [activeCardIndex, setActiveCardIndex] = useState(0);
   const [activeCardFlipped, setActiveCardFlipped] = useState(false);
   const [activeCardsMastered, setActiveCardsMastered] = useState(0);
+  const [cardSlideDir, setCardSlideDir] = useState<"next" | "prev">("next");
+  const [cardKnowBurst, setCardKnowBurst] = useState(0);
 
   useEffect(() => {
     if (!quizFullscreen && !flashcardsFullscreen && !documentModalOpen) return;
@@ -196,12 +224,89 @@ export function AiStudyLab({
     setEditedOutput(generation?.output ? JSON.stringify(generation.output, null, 2) : "");
   }
 
+  const toggleVideoInstructionPreset = (preset: string) => {
+    setVideoInstructions((prev) => {
+      const trimmed = prev.trim();
+      if (trimmed.toLowerCase().includes(preset.toLowerCase())) {
+        return trimmed
+          .split(/[.;]\s*/)
+          .filter((part) => part.trim() && part.trim().toLowerCase() !== preset.toLowerCase())
+          .join(". ");
+      }
+      return trimmed ? `${trimmed}. ${preset}` : preset;
+    });
+  };
+
   async function generate() {
     setError("");
     setNotice("");
 
-    if ((action === "ask" || action === "explain" || action === "simplify") && question.trim().length < 2) {
-      setError(action === "ask" ? "Please enter your question first." : action === "explain" ? "Please enter the concept you want explained." : "Please enter the material to simplify.");
+    if (action === "video") {
+      if (videoSourceMode === "topic" && videoTopic.trim().length < 3) {
+        setError("Enter a topic or concept (at least 3 characters).");
+        return;
+      }
+      if (videoSourceMode === "document" && !videoFile) {
+        setError("Choose a PDF, PowerPoint (.pptx), Word (.docx), or text document first.");
+        return;
+      }
+      if (videoSourceMode === "lecture" && !selectedSource) {
+        setError("Select a source lecture first.");
+        return;
+      }
+
+      setGenerating(true);
+      try {
+        let response: Response;
+        if (videoSourceMode === "document" && videoFile) {
+          const form = new FormData();
+          form.append("sourceType", "document");
+          form.append("file", videoFile);
+          form.append("topic", videoTopic.trim());
+          form.append("instructions", videoInstructions.trim());
+          form.append("selectedDuration", videoDuration);
+          form.append("themeId", videoThemeId);
+          response = await fetch("/api/video-studio", {
+            method: "POST",
+            body: form,
+          });
+        } else {
+          response = await fetch("/api/video-studio", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sourceType: videoSourceMode,
+              topic: videoTopic.trim() || undefined,
+              lectureId: videoSourceMode === "lecture" ? selectedSource : undefined,
+              instructions: videoInstructions.trim() || undefined,
+              selectedDuration: videoDuration,
+              themeId: videoThemeId,
+            }),
+          });
+        }
+        const data = (await response.json().catch(() => null)) as {
+          video?: { id: string; title: string };
+          error?: string;
+        } | null;
+        if (!response.ok || !data?.video) {
+          throw new Error(data?.error || "Video lesson could not be generated.");
+        }
+        setVideoTopic("");
+        setVideoInstructions("");
+        setVideoFile(null);
+        if (videoFileInputRef.current) videoFileInputRef.current.value = "";
+        setNotice(`Video lesson "${data.video.title}" sent to Video Studio! Opening Video Studio...`);
+        onNavigate?.("video-studio", data.video.id);
+      } catch (videoErr) {
+        setError(videoErr instanceof Error ? videoErr.message : "Video lesson could not be generated.");
+      } finally {
+        setGenerating(false);
+      }
+      return;
+    }
+
+    if (action === "simplify" && question.trim().length < 2) {
+      setError("Please enter the material to simplify.");
       return;
     }
 
@@ -311,21 +416,323 @@ export function AiStudyLab({
         <div className="flex items-center gap-2"><span className="grid size-9 place-items-center rounded-xl bg-[#f0edff] text-[#7259e8]"><WandSparkles className="size-4" /></span><div><h2 className="text-[15px] font-extrabold">Create study material</h2><p className="mt-0.5 text-[10px] text-[#8a8494]">Grounded in your selected lecture, with AI reasoning for added clarity.</p></div></div>
 
         {loading ? <div className="mt-6 flex items-center gap-2 text-xs font-semibold text-[#817b8e]"><LoaderCircle className="size-4 animate-spin" /> Loading your sources…</div>
-          : sources.length === 0 ? <div className="mt-5 rounded-2xl border border-dashed border-[#e3deeb] bg-[#fbfaff] px-4 py-7 text-center"><BookOpen className="mx-auto size-6 text-[#9c91c2]" /><p className="mt-3 text-sm font-extrabold">No completed lecture transcripts yet</p><p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-[#8a8494]">Upload and transcribe a lecture in Lecture Studio first. Only your own completed transcripts can be used.</p></div>
-            : <>
-              <label className="mt-5 block text-[10px] font-extrabold text-[#5d5768]">SOURCE LECTURE
-                <span className="relative mt-1.5 block"><select value={selectedSource} onChange={(event) => setSelectedSource(event.target.value)} className="h-11 w-full appearance-none rounded-xl border border-[#e7e3ec] bg-white px-3 pr-9 text-xs font-semibold outline-none focus:border-[#aa9af0]">{sources.map((lecture) => <option key={lecture.id} value={lecture.id}>{lecture.title}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3 top-3 size-4 text-[#8a8494]" /></span>
-              </label>
-
-              <div className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {initialActions.map((item) => <button key={item} type="button" onClick={() => setAction(item)} className={`rounded-xl border p-3 text-left transition ${action === item ? "border-[#9a88ec] bg-[#f4f1ff] ring-1 ring-[#d9d1fb]" : "border-[#ebe7f0] hover:border-[#d0c8e8]"}`}><span className="block text-xs font-extrabold">{actionLabels[item]}</span><span className="mt-1 block text-[9px] leading-4 text-[#8a8494]">{actionDescriptions[item]}</span></button>)}
+          : <>
+              <div className="mt-5 grid gap-2 sm:grid-cols-2">
+                {initialActions.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setAction(item)}
+                    className={`rounded-xl border p-3.5 text-left transition ${
+                      action === item
+                        ? "border-[#9a88ec] bg-[#f4f1ff] ring-1 ring-[#d9d1fb]"
+                        : "border-[#ebe7f0] hover:border-[#d0c8e8]"
+                    }`}
+                  >
+                    <span className="flex items-center justify-between gap-2 text-xs font-extrabold">
+                      <span>{actionLabels[item]}</span>
+                      {item === "video" && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#eeeaff] px-2 py-0.5 text-[9px] font-black text-[#654cd8]">
+                          <Film className="size-2.5" /> Video Studio
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-1 block text-[10px] leading-4 text-[#8a8494]">
+                      {actionDescriptions[item]}
+                    </span>
+                  </button>
+                ))}
               </div>
 
-              {(action === "ask" || action === "explain" || action === "simplify") && <label className="mt-4 block text-[10px] font-extrabold text-[#5d5768]">{action === "ask" ? "YOUR QUESTION" : action === "explain" ? "CONCEPT TO EXPLAIN" : "MATERIAL TO SIMPLIFY"}
-                <textarea value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={2000} rows={3} placeholder={action === "ask" ? "What is the main difference between…?" : action === "explain" ? "For example: oxidative phosphorylation" : "Paste a difficult passage or name a concept"} className="mt-1.5 w-full resize-y rounded-xl border border-[#e7e3ec] p-3 text-xs leading-5 outline-none focus:border-[#aa9af0]" />
-              </label>}
+              {action === "video" ? (
+                <div className="mt-5 space-y-4">
+                  <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#f4f2f8] p-1">
+                    {(
+                      [
+                        { id: "topic" as VideoSourceType, label: "Topic", icon: WandSparkles },
+                        { id: "document" as VideoSourceType, label: "Document", icon: Upload },
+                        { id: "lecture" as VideoSourceType, label: "Lecture", icon: BookOpen },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setVideoSourceMode(tab.id)}
+                        className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition ${
+                          videoSourceMode === tab.id
+                            ? "bg-white text-[#7259e8] shadow-sm"
+                            : "text-[#6e6a7e] hover:text-[#17132d]"
+                        }`}
+                      >
+                        <tab.icon className="size-3.5" />
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
 
-              <div className={`mt-4 grid gap-3 ${action === "quiz" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+                  <div>
+                    <span className="block text-[10px] font-extrabold text-[#5d5768]">
+                      SLIDE THEME TEMPLATE
+                    </span>
+                    <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                      <button
+                        type="button"
+                        onClick={() => setVideoThemeId("auto")}
+                        className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
+                          videoThemeId === "auto"
+                            ? "border-[#7259e8] bg-[#eeeaff] text-[#4f39b8] ring-1 ring-[#7259e8]/30"
+                            : "border-[#e7e3ec] bg-[#fbfaff] text-[#5d5768] hover:border-[#cfc7ee]"
+                        }`}
+                      >
+                        <Sparkles className="size-3.5 shrink-0 text-[#7259e8]" />
+                        <div className="min-w-0">
+                          <span className="block truncate text-[11px] font-black">Auto Match</span>
+                          <span className="block truncate text-[9px] font-semibold opacity-75">
+                            By subject
+                          </span>
+                        </div>
+                      </button>
+                      {VIDEO_THEME_LIST.map((themeItem) => {
+                        const active = videoThemeId === themeItem.id;
+                        return (
+                          <button
+                            key={themeItem.id}
+                            type="button"
+                            onClick={() => setVideoThemeId(themeItem.id)}
+                            title={themeItem.tagline}
+                            className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
+                              active
+                                ? "border-[#7259e8] bg-[#eeeaff] text-[#4f39b8] ring-1 ring-[#7259e8]/30"
+                                : "border-[#e7e3ec] bg-[#fbfaff] text-[#5d5768] hover:border-[#cfc7ee]"
+                            }`}
+                          >
+                            <span
+                              className="flex shrink-0 -space-x-1"
+                              aria-hidden="true"
+                            >
+                              {themeItem.previewSwatches.slice(0, 2).map((swatch, idx) => (
+                                <span
+                                  key={idx}
+                                  className="size-3.5 rounded-full border border-black/15"
+                                  style={{ backgroundColor: swatch }}
+                                />
+                              ))}
+                            </span>
+                            <span className="truncate text-[11px] font-black">
+                              {themeItem.name}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {videoSourceMode === "topic" && (
+                    <div>
+                      <label className="block text-[10px] font-extrabold text-[#5d5768]">
+                        TOPIC OR CONCEPT
+                        <input
+                          type="text"
+                          value={videoTopic}
+                          onChange={(e) => setVideoTopic(e.target.value)}
+                          placeholder="e.g. What is a Relation in Discrete Mathematics?"
+                          maxLength={240}
+                          className="mt-1.5 h-10 w-full rounded-xl border border-[#e7e3ec] bg-[#fbfaff] px-3.5 text-xs font-semibold text-[#17132d] placeholder-[#9c96ad] outline-none focus:border-[#7259e8]"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {videoSourceMode === "document" && (
+                    <div className="space-y-3">
+                      <div>
+                        <span className="block text-[10px] font-extrabold text-[#5d5768]">
+                          UPLOAD STUDY DOCUMENT
+                        </span>
+                        <p className="mt-0.5 text-[11px] text-[#7d7789]">
+                          Supports PDF, PowerPoint (.pptx), Word (.docx), and TXT/Markdown (max 25 MB).
+                        </p>
+                        <label className="mt-2 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#d7cff5] bg-[#f8f6ff] px-4 py-5 text-center transition hover:border-[#7259e8]">
+                          <Upload className="size-5 text-[#7259e8]" />
+                          <span className="mt-2 text-xs font-extrabold text-[#2b2544]">
+                            {videoFile ? videoFile.name : "Click to select PDF, PPTX, DOCX, or TXT"}
+                          </span>
+                          {videoFile && (
+                            <span className="mt-0.5 text-[11px] font-semibold text-[#7259e8]">
+                              {(videoFile.size / (1024 * 1024)).toFixed(2)} MB selected
+                            </span>
+                          )}
+                          <input
+                            ref={videoFileInputRef}
+                            type="file"
+                            accept=".pdf,.pptx,.ppt,.docx,.doc,.txt,.md"
+                            className="hidden"
+                            onChange={(e) => setVideoFile(e.target.files?.[0] ?? null)}
+                          />
+                        </label>
+                      </div>
+                      <label className="block text-[10px] font-extrabold text-[#5d5768]">
+                        CUSTOM TITLE (OPTIONAL)
+                        <input
+                          type="text"
+                          value={videoTopic}
+                          onChange={(e) => setVideoTopic(e.target.value)}
+                          placeholder="Defaults to document filename"
+                          maxLength={140}
+                          className="mt-1.5 h-10 w-full rounded-xl border border-[#e7e3ec] bg-[#fbfaff] px-3.5 text-xs font-semibold text-[#17132d] placeholder-[#9c96ad] outline-none focus:border-[#7259e8]"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {videoSourceMode === "lecture" && (
+                    sources.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-[#e3deeb] bg-[#fbfaff] px-4 py-5 text-center">
+                        <BookOpen className="mx-auto size-5 text-[#9c91c2]" />
+                        <p className="mt-2 text-xs font-extrabold">No completed lectures yet</p>
+                        <p className="mt-1 text-[11px] text-[#8a8494]">
+                          Switch to Topic or Document above, or upload a lecture first.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <label className="block text-[10px] font-extrabold text-[#5d5768]">
+                          SOURCE LECTURE
+                          <span className="relative mt-1.5 block">
+                            <select
+                              value={selectedSource}
+                              onChange={(event) => setSelectedSource(event.target.value)}
+                              className="h-11 w-full appearance-none rounded-xl border border-[#e7e3ec] bg-white px-3 pr-9 text-xs font-semibold outline-none focus:border-[#aa9af0]"
+                            >
+                              {sources.map((lecture) => (
+                                <option key={lecture.id} value={lecture.id}>
+                                  {lecture.title}
+                                </option>
+                              ))}
+                            </select>
+                            <ChevronDown className="pointer-events-none absolute right-3 top-3 size-4 text-[#8a8494]" />
+                          </span>
+                        </label>
+                        <label className="block text-[10px] font-extrabold text-[#5d5768]">
+                          CUSTOM VIDEO TITLE OR FOCUS (OPTIONAL)
+                          <input
+                            type="text"
+                            value={videoTopic}
+                            onChange={(e) => setVideoTopic(e.target.value)}
+                            maxLength={200}
+                            placeholder="Leave blank to use the selected lecture title"
+                            className="mt-1.5 h-10 w-full rounded-xl border border-[#e7e3ec] bg-[#fbfaff] px-3.5 text-xs font-medium outline-none focus:border-[#aa9af0]"
+                          />
+                        </label>
+                      </div>
+                    )
+                  )}
+
+                  <div>
+                    <span className="block text-[10px] font-extrabold text-[#5d5768]">
+                      TARGET VIDEO LENGTH
+                    </span>
+                    <div className="mt-1.5 grid grid-cols-3 gap-2">
+                      {(["short", "medium", "detailed"] as VideoDurationTier[]).map((tierKey) => {
+                        const cfg = DURATION_TIER_CONFIG[tierKey];
+                        const active = videoDuration === tierKey;
+                        return (
+                          <button
+                            key={tierKey}
+                            type="button"
+                            onClick={() => setVideoDuration(tierKey)}
+                            className={`rounded-xl border px-3 py-2 text-left transition ${
+                              active
+                                ? "border-[#7259e8] bg-[#eeeaff] text-[#4f39b8]"
+                                : "border-[#e7e3ec] bg-[#fbfaff] text-[#5d5768] hover:border-[#cfc7ee]"
+                            }`}
+                          >
+                            <span className="block text-xs font-black">{cfg.label}</span>
+                            <span className="block text-[10px] font-semibold opacity-80">
+                              {cfg.rangeLabel}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="block text-[10px] font-extrabold text-[#5d5768]">
+                      OPTIONAL LEARNING INSTRUCTIONS
+                    </span>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {VIDEO_INSTRUCTION_PRESETS.map((preset) => {
+                        const isSelected = videoInstructions
+                          .toLowerCase()
+                          .includes(preset.toLowerCase());
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => toggleVideoInstructionPreset(preset)}
+                            className={`rounded-full border px-2.5 py-1 text-[10px] font-bold transition ${
+                              isSelected
+                                ? "border-[#7259e8] bg-[#7259e8] text-white"
+                                : "border-[#e5e1ec] bg-[#f7f6fb] text-[#5e5872] hover:border-[#cfc7ee]"
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={videoInstructions}
+                      onChange={(e) => setVideoInstructions(e.target.value)}
+                      maxLength={600}
+                      placeholder="e.g. Explain from scratch, include visual mappings and a worked example."
+                      className="mt-2 w-full rounded-xl border border-[#e5e1ec] bg-[#fbfaff] px-3.5 py-2 text-xs font-medium text-[#17132d] placeholder-[#9c96ad] outline-none focus:border-[#7259e8]"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={generating}
+                    onClick={() => void generate()}
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7259e8] to-[#8f77ff] text-xs font-black text-white shadow-[0_10px_24px_rgba(114,89,232,0.28)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {generating ? (
+                      <>
+                        <LoaderCircle className="size-4 animate-spin" />
+                        Analysing & Creating Lesson...
+                      </>
+                    ) : (
+                      <>
+                        <Film className="size-4" />
+                        Generate Video Lesson
+                      </>
+                    )}
+                  </button>
+                  <p className="text-center text-[10px] text-[#8a8494]">
+                    Completed videos appear in <span className="font-bold text-[#7259e8]">Video Studio</span> where you can watch and download them.
+                  </p>
+                </div>
+              ) : sources.length === 0 ? (
+                <div className="mt-5 rounded-2xl border border-dashed border-[#e3deeb] bg-[#fbfaff] px-4 py-7 text-center">
+                  <BookOpen className="mx-auto size-6 text-[#9c91c2]" />
+                  <p className="mt-3 text-sm font-extrabold">No completed lecture transcripts yet</p>
+                  <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-[#8a8494]">
+                    Upload and transcribe a lecture in Notes library first, or select <span className="font-bold text-[#7259e8]">Video lesson</span> above to generate from any topic or PDF/PPTX/DOCX.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <label className="mt-5 block text-[10px] font-extrabold text-[#5d5768]">SOURCE LECTURE
+                    <span className="relative mt-1.5 block"><select value={selectedSource} onChange={(event) => setSelectedSource(event.target.value)} className="h-11 w-full appearance-none rounded-xl border border-[#e7e3ec] bg-white px-3 pr-9 text-xs font-semibold outline-none focus:border-[#aa9af0]">{sources.map((lecture) => <option key={lecture.id} value={lecture.id}>{lecture.title}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3 top-3 size-4 text-[#8a8494]" /></span>
+                  </label>
+
+                  {action === "simplify" && <label className="mt-4 block text-[10px] font-extrabold text-[#5d5768]">MATERIAL TO SIMPLIFY
+                    <textarea value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={2000} rows={3} placeholder="Paste a difficult passage or name a concept" className="mt-1.5 w-full resize-y rounded-xl border border-[#e7e3ec] p-3 text-xs leading-5 outline-none focus:border-[#aa9af0]" />
+                  </label>}
+
+                  <div className={`mt-4 grid gap-3 ${action === "quiz" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
                 <label className="text-[10px] font-extrabold text-[#5d5768]">DIFFICULTY
                   <select value={difficulty} onChange={(event) => setDifficulty(event.target.value)} className="mt-1.5 h-10 w-full rounded-xl border border-[#e7e3ec] bg-white px-3 text-xs font-semibold outline-none focus:border-[#aa9af0]"><option value="introductory">Introductory</option><option value="standard">Standard</option><option value="advanced">Advanced</option></select>
                 </label>
@@ -406,12 +813,14 @@ export function AiStudyLab({
                     )}
                   </div>
                 )}
-              </div>
-              <label className="mt-4 block text-[10px] font-extrabold text-[#5d5768]">OPTIONAL INSTRUCTIONS
-                <input value={instructions} onChange={(event) => setInstructions(event.target.value)} maxLength={1000} placeholder="Focus on definitions, examples, or a particular topic" className="mt-1.5 h-10 w-full rounded-xl border border-[#e7e3ec] px-3 text-xs font-medium outline-none focus:border-[#aa9af0]" />
-              </label>
-              <button type="button" disabled={generating || !selectedSource} onClick={() => void generate()} className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#7259e8] text-xs font-extrabold text-white transition hover:bg-[#8069ed] disabled:cursor-not-allowed disabled:opacity-60">{generating ? <><LoaderCircle className="size-4 animate-spin" /> Creating your material…</> : <><Sparkles className="size-4" /> Generate and save</>}</button>
-              <p className="mt-3 text-center text-[9px] leading-4 text-[#9993a0]">Limit: 20 generations per hour. Source text is limited to 24,000 characters per request.</p>
+                  </div>
+                  <label className="mt-4 block text-[10px] font-extrabold text-[#5d5768]">OPTIONAL INSTRUCTIONS
+                    <input value={instructions} onChange={(event) => setInstructions(event.target.value)} maxLength={1000} placeholder="Focus on definitions, examples, or a particular topic" className="mt-1.5 h-10 w-full rounded-xl border border-[#e7e3ec] px-3 text-xs font-medium outline-none focus:border-[#aa9af0]" />
+                  </label>
+                  <button type="button" disabled={generating || !selectedSource} onClick={() => void generate()} className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#7259e8] text-xs font-extrabold text-white transition hover:bg-[#8069ed] disabled:cursor-not-allowed disabled:opacity-60">{generating ? <><LoaderCircle className="size-4 animate-spin" /> Creating your material…</> : <><Sparkles className="size-4" /> Generate and save</>}</button>
+                  <p className="mt-3 text-center text-[9px] leading-4 text-[#9993a0]">Limit: 20 generations per hour. Source text is limited to 24,000 characters per request.</p>
+                </>
+              )}
             </>}
       </section>
 
@@ -429,10 +838,11 @@ export function AiStudyLab({
                 generation={current}
                 quizMode={quizMode}
                 setQuizMode={setQuizMode}
+                timedDurationMinutes={timedDurationMinutes}
+                setTimedDurationMinutes={setTimedDurationMinutes}
                 onStartQuiz={() => {
                   if (quizMode === "test") {
-                    const qCount = current.output && "questions" in current.output ? current.output.questions.length : 10;
-                    setTestTimeLeftSeconds(Math.max(5, qCount * 1) * 60);
+                    setTestTimeLeftSeconds(timedDurationMinutes * 60);
                     setTestTimerRunning(true);
                   } else {
                     setTestTimerRunning(false);
@@ -471,13 +881,13 @@ export function AiStudyLab({
             if (e.target === e.currentTarget) setDocumentModalOpen(false);
           }}
         >
-          <div className="relative flex max-h-[90vh] w-full max-w-3xl flex-col rounded-[24px] border border-[#e5ddfa] bg-white shadow-2xl overflow-hidden">
-            <div className="flex shrink-0 items-center justify-between border-b border-[#ece8f4] bg-[#faf9fc] px-5 py-4">
+          <div className="relative flex max-h-[92vh] w-full max-w-5xl flex-col rounded-[24px] border border-[#e5ddfa] bg-white shadow-2xl overflow-hidden">
+            <div className="flex shrink-0 items-center justify-between border-b border-[#ece8f4] bg-[#faf9fc] px-6 py-4">
               <div className="min-w-0 pr-3">
                 <p className="text-[10px] font-black uppercase tracking-[.14em] text-[#7259e8]">
                   {actionLabels[current.input_metadata?.action ?? "summary"]} · AI Revision
                 </p>
-                <h3 className="truncate text-base font-black text-[#17132d]">
+                <h3 className="truncate text-lg font-black text-[#17132d]">
                   {current.output && "title" in current.output && typeof current.output.title === "string"
                     ? current.output.title
                     : current.input_metadata?.lectureTitle ?? "Document Overview"}
@@ -492,7 +902,7 @@ export function AiStudyLab({
                 <X className="size-4" />
               </button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-6 sm:p-8">
+            <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6 sm:px-10 sm:py-8">
               <OutputView
                 key={`modal-${current.id}`}
                 generation={current}
@@ -503,6 +913,7 @@ export function AiStudyLab({
                 revealedCards={revealedCards}
                 setRevealedCards={setRevealedCards}
                 quizScore={quizScore}
+                fullscreen
               />
             </div>
           </div>
@@ -539,8 +950,7 @@ export function AiStudyLab({
                   type="button"
                   onClick={() => {
                     setQuizMode("test");
-                    const qCount = current.output && "questions" in current.output ? current.output.questions.length : 10;
-                    setTestTimeLeftSeconds(Math.max(5, qCount * 1) * 60);
+                    setTestTimeLeftSeconds(timedDurationMinutes * 60);
                     setTestTimerRunning(true);
                   }}
                   className={`px-2.5 py-1 rounded-lg transition ${
@@ -552,17 +962,34 @@ export function AiStudyLab({
               </div>
 
               {quizMode === "test" && (
-                <div
-                  className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-black tabular-nums ${
-                    testTimeLeftSeconds < 60
-                      ? "bg-[#fff1ef] text-[#dc2626] animate-pulse border border-[#fca5a5]"
-                      : testTimeLeftSeconds < 180
-                        ? "bg-[#fffbeb] text-[#d97706] border border-[#fde68a]"
-                        : "bg-[#f5f2ff] text-[#7259e8] border border-[#dcd4f5]"
-                  }`}
-                >
-                  <Clock className="size-3.5" />
-                  {Math.floor(testTimeLeftSeconds / 60)}:{String(testTimeLeftSeconds % 60).padStart(2, "0")}
+                <div className="flex items-center gap-1.5">
+                  <select
+                    aria-label="Timed test duration"
+                    value={timedDurationMinutes}
+                    onChange={(e) => {
+                      const mins = Number(e.target.value);
+                      setTimedDurationMinutes(mins);
+                      setTestTimeLeftSeconds(mins * 60);
+                      setTestTimerRunning(true);
+                    }}
+                    className="h-8 rounded-lg border border-[#e2dcf2] bg-white px-2 text-xs font-bold text-[#4e4661] outline-none"
+                  >
+                    {[5, 10, 15, 20, 30, 45].map((m) => (
+                      <option key={m} value={m}>{m} min</option>
+                    ))}
+                  </select>
+                  <div
+                    className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-black tabular-nums ${
+                      testTimeLeftSeconds < 60
+                        ? "bg-[#fff1ef] text-[#dc2626] animate-pulse border border-[#fca5a5]"
+                        : testTimeLeftSeconds < 180
+                          ? "bg-[#fffbeb] text-[#d97706] border border-[#fde68a]"
+                          : "bg-[#f5f2ff] text-[#7259e8] border border-[#dcd4f5]"
+                    }`}
+                  >
+                    <Clock className="size-3.5" />
+                    {Math.floor(testTimeLeftSeconds / 60)}:{String(testTimeLeftSeconds % 60).padStart(2, "0")}
+                  </div>
                 </div>
               )}
 
@@ -593,8 +1020,8 @@ export function AiStudyLab({
               </button>
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
-            <div className="mx-auto max-w-2xl">
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-10 sm:py-8">
+            <div className="mx-auto w-full max-w-5xl">
               <OutputView
                 key={`fs-${current.id}`}
                 generation={current}
@@ -605,6 +1032,7 @@ export function AiStudyLab({
                 revealedCards={revealedCards}
                 setRevealedCards={setRevealedCards}
                 quizScore={quizScore}
+                fullscreen
               />
             </div>
           </div>
@@ -646,25 +1074,52 @@ export function AiStudyLab({
               </button>
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-8 sm:px-8">
-            <div className="mx-auto max-w-xl space-y-6">
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-8 sm:px-10">
+            <div className="mx-auto max-w-2xl space-y-6">
               <div className="flex items-center justify-between text-xs text-[#8a8494]">
                 <span className="font-extrabold text-[#7259e8]">CARD {activeCardIndex + 1} OF {current.output.cards.length}</span>
-                <span className="font-semibold text-[#287451]">{activeCardsMastered} marked as known</span>
+                <span
+                  key={cardKnowBurst}
+                  className={`rounded-full bg-[#e9f7ef] px-3 py-1 font-bold text-[#287451] ${cardKnowBurst > 0 ? "flashcard-know-pop" : ""}`}
+                >
+                  {activeCardsMastered} marked as known
+                </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setActiveCardFlipped((val) => !val)}
-                className="flashcard-face flex min-h-[260px] w-full flex-col items-center justify-center rounded-[28px] border-2 border-[#e5ddfa] bg-gradient-to-br from-white to-[#faf9fe] p-8 text-center shadow-md transition hover:border-[#a898eb] hover:shadow-lg"
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#efeafd]">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#7259e8] to-[#34d399] transition-all duration-300 ease-out"
+                  style={{ width: `${((activeCardIndex + 1) / Math.max(1, current.output.cards.length)) * 100}%` }}
+                />
+              </div>
+
+              <div
+                key={`fs-card-${activeCardIndex}`}
+                className={`flashcard-3d-scene ${cardSlideDir === "next" ? "flashcard-slide-next" : "flashcard-slide-prev"}`}
               >
-                <span className="flashcard-chip rounded-full px-3 py-1 text-[9px] font-black shadow-xs">
-                  {activeCardFlipped ? "ANSWER" : "QUESTION · TAP TO REVEAL"}
-                </span>
-                <p className="flashcard-text mt-6 text-lg font-black leading-relaxed text-[#17132d]">
-                  {activeCardFlipped ? cleanFlashcardText(current.output.cards[activeCardIndex].back) : current.output.cards[activeCardIndex].front}
-                </p>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveCardFlipped((val) => !val)}
+                  className={`flashcard-3d-inner min-h-[280px] ${activeCardFlipped ? "is-flipped" : ""}`}
+                >
+                  <div className="flashcard-3d-face flex min-h-[280px] flex-col items-center justify-center rounded-[28px] p-8 text-center">
+                    <span className="flashcard-chip rounded-full px-3.5 py-1 text-[10px] font-black shadow-xs">
+                      QUESTION · TAP TO FLIP
+                    </span>
+                    <p className="flashcard-text mt-6 text-xl font-black leading-relaxed text-[#17132d]">
+                      {current.output.cards[activeCardIndex].front}
+                    </p>
+                  </div>
+                  <div className="flashcard-3d-face flashcard-3d-back flex min-h-[280px] flex-col items-center justify-center rounded-[28px] p-8 text-center">
+                    <span className="rounded-full bg-[#7259e8] px-3.5 py-1 text-[10px] font-black text-white shadow-xs">
+                      ANSWER
+                    </span>
+                    <p className="flashcard-text mt-6 text-xl font-black leading-relaxed text-[#17132d]">
+                      {cleanFlashcardText(current.output.cards[activeCardIndex].back)}
+                    </p>
+                  </div>
+                </button>
+              </div>
 
               <div className="flex items-center justify-between gap-3">
                 <button
@@ -672,10 +1127,11 @@ export function AiStudyLab({
                   onClick={() => {
                     if (!current.output || !("cards" in current.output)) return;
                     const len = current.output.cards.length;
+                    setCardSlideDir("prev");
                     setActiveCardIndex((i) => (i - 1 + len) % len);
                     setActiveCardFlipped(false);
                   }}
-                  className="flashcard-nav inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#e9e5ef] bg-white px-4 text-xs font-bold text-[#3d3650] hover:bg-[#faf9fe]"
+                  className="flashcard-nav inline-flex h-11 items-center gap-1.5 rounded-xl border border-[#e9e5ef] bg-white px-4 text-xs font-bold text-[#3d3650] transition hover:bg-[#faf9fe]"
                 >
                   <ChevronLeft className="size-4" /> Previous
                 </button>
@@ -685,11 +1141,13 @@ export function AiStudyLab({
                   onClick={() => {
                     if (!current.output || !("cards" in current.output)) return;
                     setActiveCardsMastered((m) => m + 1);
+                    setCardKnowBurst((k) => k + 1);
+                    setCardSlideDir("next");
                     const len = current.output.cards.length;
                     setActiveCardIndex((i) => (i + 1) % len);
                     setActiveCardFlipped(false);
                   }}
-                  className="flashcard-know inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#e9f7ef] px-4 text-xs font-extrabold text-[#287451] hover:bg-[#d8f2e3]"
+                  className="flashcard-know inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#e9f7ef] px-5 text-xs font-extrabold text-[#287451] transition hover:bg-[#d8f2e3]"
                 >
                   <CheckCircle2 className="size-4" /> Got it
                 </button>
@@ -699,10 +1157,11 @@ export function AiStudyLab({
                   onClick={() => {
                     if (!current.output || !("cards" in current.output)) return;
                     const len = current.output.cards.length;
+                    setCardSlideDir("next");
                     setActiveCardIndex((i) => (i + 1) % len);
                     setActiveCardFlipped(false);
                   }}
-                  className="flashcard-nav inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#e9e5ef] bg-white px-4 text-xs font-bold text-[#3d3650] hover:bg-[#faf9fe]"
+                  className="flashcard-nav inline-flex h-11 items-center gap-1.5 rounded-xl border border-[#e9e5ef] bg-white px-4 text-xs font-bold text-[#3d3650] transition hover:bg-[#faf9fe]"
                 >
                   Next <ChevronRight className="size-4" />
                 </button>
@@ -733,12 +1192,16 @@ function QuizReadyCard({
   generation,
   quizMode,
   setQuizMode,
+  timedDurationMinutes,
+  setTimedDurationMinutes,
   onStartQuiz,
   onGoToQuizzes,
 }: {
   generation: Generation;
   quizMode: "practice" | "test";
   setQuizMode: (mode: "practice" | "test") => void;
+  timedDurationMinutes: number;
+  setTimedDurationMinutes: (minutes: number) => void;
   onStartQuiz: () => void;
   onGoToQuizzes?: () => void;
 }) {
@@ -814,9 +1277,29 @@ function QuizReadyCard({
         </div>
       </div>
 
+      {quizMode === "test" && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          <span className="text-[9px] font-black uppercase tracking-wider text-[#8a8496]">Duration:</span>
+          {[5, 10, 15, 20, 30, 45].map((mins) => (
+            <button
+              key={mins}
+              type="button"
+              onClick={() => setTimedDurationMinutes(mins)}
+              className={`rounded-lg px-2 py-0.5 text-[10px] font-black transition ${
+                timedDurationMinutes === mins
+                  ? "bg-[#7259e8] text-white"
+                  : "border border-[#e2dcf2] bg-white text-[#5d566d] hover:bg-[#faf9fd]"
+              }`}
+            >
+              {mins}m
+            </button>
+          ))}
+        </div>
+      )}
+
       <p className="mt-3 text-[10px] leading-relaxed text-[#756f82]">
         {quizMode === "test"
-          ? `Timed exam condition with live countdown clock. Answers are submitted and scored after the test.`
+          ? `${timedDurationMinutes}-minute timed exam with live countdown clock. Answers are submitted and scored after the test.`
           : "Untimed practice mode: review answers and explanations as you go at your own pace."}
       </p>
 
@@ -985,7 +1468,7 @@ function DocumentReadyCard({
   );
 }
 
-function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQuizResults, revealedCards, setRevealedCards, quizScore }: {
+function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQuizResults, revealedCards, setRevealedCards, quizScore, fullscreen = false }: {
   generation: Generation;
   answers: Record<number, number>;
   setAnswers: (value: Record<number, number>) => void;
@@ -994,6 +1477,7 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
   revealedCards: Record<number, boolean>;
   setRevealedCards: (value: Record<number, boolean>) => void;
   quizScore: number;
+  fullscreen?: boolean;
 }) {
   const [attemptSaving, setAttemptSaving] = useState(false);
   const [attemptMessage, setAttemptMessage] = useState("");
@@ -1035,7 +1519,36 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
   }
   if (!output) return <p className="mt-4 text-xs text-[#8a8494]">No completed output is available.</p>;
 
-  if ("cards" in output) return <div className="mt-3 space-y-2">{output.cards.map((card, index) => <button key={`${index}-${card.front}`} type="button" onClick={() => setRevealedCards({ ...revealedCards, [index]: !revealedCards[index] })} className="flashcard-face w-full rounded-xl border border-[#ebe7f0] p-3 text-left hover:shadow-sm"><span className="flashcard-chip inline-block rounded-full px-2 py-0.5 text-[8px] font-black uppercase tracking-wide">{revealedCards[index] ? "BACK" : `CARD ${index + 1} · TAP TO REVEAL`}</span><span className="flashcard-text mt-1 block text-[10px] font-semibold leading-4">{revealedCards[index] ? cleanFlashcardText(card.back) : card.front}</span></button>)}</div>;
+  if ("cards" in output) return (
+    <div className="mt-3 space-y-2.5">
+      {output.cards.map((card, index) => (
+        <div key={`${index}-${card.front}`} className="flashcard-3d-scene">
+          <button
+            type="button"
+            onClick={() => setRevealedCards({ ...revealedCards, [index]: !revealedCards[index] })}
+            className={`flashcard-3d-inner ${revealedCards[index] ? "is-flipped" : ""}`}
+          >
+            <div className="flashcard-3d-face rounded-xl p-3 text-left">
+              <span className="flashcard-chip inline-block rounded-full px-2 py-0.5 text-[8px] font-black uppercase tracking-wide">
+                CARD {index + 1} · TAP TO FLIP
+              </span>
+              <span className="flashcard-text mt-1.5 block text-[11px] font-semibold leading-4">
+                {card.front}
+              </span>
+            </div>
+            <div className="flashcard-3d-face flashcard-3d-back rounded-xl p-3 text-left">
+              <span className="inline-block rounded-full bg-[#7259e8] px-2 py-0.5 text-[8px] font-black uppercase tracking-wide text-white">
+                ANSWER
+              </span>
+              <span className="flashcard-text mt-1.5 block text-[11px] font-semibold leading-4">
+                {cleanFlashcardText(card.back)}
+              </span>
+            </div>
+          </button>
+        </div>
+      ))}
+    </div>
+  );
 
   if ("questions" in output) {
     const letters = ["A", "B", "C", "D", "E", "F"];
@@ -1045,7 +1558,7 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
     return (
       <div className="mt-3 space-y-4">
         {/* Progress & Score Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f7f5ff] p-3 text-[11px]">
+        <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f7f5ff] ${fullscreen ? "p-4 text-sm" : "p-3 text-[11px]"}`}>
           <div className="flex items-center gap-2">
             <span className="font-extrabold text-[#17132d]">{output.questions.length} questions</span>
             <span className="text-[#8e879a]">·</span>
@@ -1054,7 +1567,7 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
             </span>
           </div>
           {showQuizResults && (
-            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${percent >= 70 ? "bg-[#e9f7ef] text-[#287451]" : "bg-[#fff1ef] text-[#a44e48]"}`}>
+            <span className={`rounded-full px-3 py-1 ${fullscreen ? "text-xs sm:text-sm" : "text-[10px]"} font-black ${percent >= 70 ? "bg-[#e9f7ef] text-[#287451]" : "bg-[#fff1ef] text-[#a44e48]"}`}>
               Score: {quizScore} / {output.questions.length} ({percent}%)
             </span>
           )}
@@ -1068,7 +1581,7 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
           return (
             <fieldset
               key={`${index}-${item.question.slice(0, 30)}`}
-              className={`rounded-2xl border p-4 transition ${
+              className={`rounded-2xl border ${fullscreen ? "p-5 sm:p-6" : "p-4"} transition ${
                 showQuizResults
                   ? isCorrect
                     ? "border-[#a7e8c7] bg-[#f9fdfa]"
@@ -1079,7 +1592,7 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
               }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <legend className="px-1 text-[11px] font-black leading-5 text-[#17132d]">
+                <legend className={`px-1 ${fullscreen ? "text-base sm:text-lg leading-relaxed" : "text-[11px] leading-5"} font-black text-[#17132d]`}>
                   <span className="mr-1.5 inline-block text-[#7259e8]">Q{index + 1}.</span>
                   {item.question}
                 </legend>
@@ -1095,7 +1608,7 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
               </div>
 
               {/* Choices rendering */}
-              <div className={`mt-3 ${qType === "true_false" ? "grid grid-cols-2 gap-2" : "space-y-2"}`}>
+              <div className={`mt-3 ${qType === "true_false" ? "grid grid-cols-2 gap-2.5" : "space-y-2.5"}`}>
                 {item.choices.map((choice, choiceIndex) => {
                   const isSelected = answers[index] === choiceIndex;
                   const isChoiceCorrect = choiceIndex === item.correctIndex;
@@ -1117,7 +1630,7 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
                   return (
                     <label
                       key={`${choiceIndex}-${choice}`}
-                      className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-2.5 text-[10px] leading-4 transition ${choiceClass}`}
+                      className={`flex cursor-pointer items-start gap-3 rounded-xl border ${fullscreen ? "p-3.5 sm:p-4 text-sm sm:text-[15px] leading-6" : "p-2.5 text-[10px] leading-4"} transition ${choiceClass}`}
                     >
                       <input
                         type="radio"
@@ -1129,10 +1642,10 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
                           setAttemptMessage("");
                           setAttemptError("");
                         }}
-                        className="mt-0.5 size-3.5 shrink-0 accent-[#7259e8]"
+                        className={`${fullscreen ? "mt-1 size-4" : "mt-0.5 size-3.5"} shrink-0 accent-[#7259e8]`}
                       />
                       <span className="min-w-0 flex-1">
-                        {qType !== "true_false" && <b className="mr-1 text-[#7259e8]">{letter}.</b>}
+                        {qType !== "true_false" && <b className="mr-1.5 text-[#7259e8]">{letter}.</b>}
                         {choice}
                       </span>
                     </label>
@@ -1142,7 +1655,7 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
 
               {/* Explanation callout */}
               {showQuizResults && (
-                <div className="mt-3 rounded-xl border border-[#e8e4f2] bg-[#fcfbfe] p-3 text-[10px] leading-relaxed">
+                <div className={`mt-3 rounded-xl border border-[#e8e4f2] bg-[#fcfbfe] ${fullscreen ? "p-4 text-sm leading-relaxed" : "p-3 text-[10px] leading-relaxed"}`}>
                   <div className="flex items-center gap-1.5 font-black">
                     {isCorrect ? (
                       <span className="flex items-center gap-1 text-[#287451]">
@@ -1168,7 +1681,7 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
           type="button"
           disabled={attemptSaving}
           onClick={() => void saveQuizAttempt(generation.id, output.questions.length, answers, setShowQuizResults, setAttemptSaving, setAttemptMessage, setAttemptError)}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#17132d] py-3 text-xs font-black text-white shadow-sm transition hover:bg-[#28214d] disabled:opacity-60"
+          className={`flex w-full items-center justify-center gap-2 rounded-xl bg-[#17132d] ${fullscreen ? "py-3.5 text-sm" : "py-3 text-xs"} font-black text-white shadow-sm transition hover:bg-[#28214d] disabled:opacity-60`}
         >
           {attemptSaving ? (
             <><LoaderCircle className="size-4 animate-spin" /> Saving score…</>
@@ -1182,8 +1695,8 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
     );
   }
 
-  if ("sections" in output) return <div className="mt-3 space-y-3"><p className="whitespace-pre-wrap text-[10px] leading-5 text-[#5f596b]">{output.summary}</p>{output.sections.map((section, sIdx) => <div key={`${sIdx}-${section.heading}`}><h4 className="text-[10px] font-extrabold text-[#17132d]">{section.heading}</h4><p className="mt-1 whitespace-pre-wrap text-[9px] leading-4 text-[#777180]">{section.body}</p></div>)}{output.keyTerms.length > 0 && <div><h4 className="text-[10px] font-extrabold text-[#17132d]">Key terms</h4><ul className="mt-1 space-y-1">{output.keyTerms.map((term, tIdx) => <li key={`${tIdx}-${term.term}`} className="text-[9px] leading-4"><b className="text-[#17132d]">{term.term}:</b> <span className="text-[#777180]">{term.definition}</span></li>)}</ul></div>}<div className="rounded-xl bg-[#f7f5ff] p-3"><h4 className="text-[10px] font-extrabold text-[#17132d]">Revision checklist</h4><ul className="mt-2 space-y-1">{output.revisionChecklist.map((item, cIdx) => <li key={`${cIdx}-${item}`} className="flex gap-2 text-[9px] leading-4 text-[#655d74]"><span>•</span>{item}</li>)}</ul></div></div>;
+  if ("sections" in output) return <div className="mt-3 space-y-4"><p className={`whitespace-pre-wrap ${fullscreen ? "text-[15px] sm:text-base leading-relaxed" : "text-[10px] leading-5"} text-[#453f52]`}>{output.summary}</p>{output.sections.map((section, sIdx) => <div key={`${sIdx}-${section.heading}`} className={fullscreen ? "rounded-2xl border border-[#ebe7f2] bg-[#faf9fd] p-5" : ""}><h4 className={`${fullscreen ? "text-base sm:text-lg" : "text-[10px]"} font-extrabold text-[#17132d]`}>{section.heading}</h4><p className={`mt-1.5 whitespace-pre-wrap ${fullscreen ? "text-sm sm:text-[15px] leading-relaxed" : "text-[9px] leading-4"} text-[#5d566b]`}>{section.body}</p></div>)}{output.keyTerms.length > 0 && <div><h4 className={`${fullscreen ? "text-base" : "text-[10px]"} font-extrabold text-[#17132d]`}>Key terms</h4><ul className="mt-2 space-y-1.5">{output.keyTerms.map((term, tIdx) => <li key={`${tIdx}-${term.term}`} className={`${fullscreen ? "text-sm sm:text-[15px] leading-relaxed" : "text-[9px] leading-4"}`}><b className="text-[#17132d]">{term.term}:</b> <span className="text-[#5d566b]">{term.definition}</span></li>)}</ul></div>}<div className="rounded-xl bg-[#f7f5ff] p-4"><h4 className={`${fullscreen ? "text-base" : "text-[10px]"} font-extrabold text-[#17132d]`}>Revision checklist</h4><ul className="mt-2 space-y-1.5">{output.revisionChecklist.map((item, cIdx) => <li key={`${cIdx}-${item}`} className={`flex gap-2 ${fullscreen ? "text-sm sm:text-[15px] leading-relaxed" : "text-[9px] leading-4"} text-[#524a63]`}><span>•</span>{item}</li>)}</ul></div></div>;
 
-  return <div className="mt-3"><p className="whitespace-pre-wrap text-[10px] leading-5 text-[#5f596b]">{output.answer}</p><ul className="mt-3 space-y-1.5">{output.keyPoints.map((point) => <li key={point} className="flex gap-2 text-[9px] leading-4 text-[#777180]"><span className="font-black text-[#7259e8]">•</span>{point}</li>)}</ul><p className="mt-3 flex items-center gap-1.5 text-[8px] font-semibold text-[#9a94a3]"><Sparkles className="size-3" /> Based on the selected lecture transcript.</p></div>;
+  return <div className="mt-3"><p className={`whitespace-pre-wrap ${fullscreen ? "text-[15px] sm:text-base leading-relaxed" : "text-[10px] leading-5"} text-[#453f52]`}>{output.answer}</p><ul className="mt-3 space-y-2">{output.keyPoints.map((point) => <li key={point} className={`flex gap-2 ${fullscreen ? "text-sm sm:text-[15px] leading-relaxed" : "text-[9px] leading-4"} text-[#5d566b]`}><span className="font-black text-[#7259e8]">•</span>{point}</li>)}</ul><p className={`mt-4 flex items-center gap-1.5 ${fullscreen ? "text-xs" : "text-[8px]"} font-semibold text-[#9a94a3]`}><Sparkles className="size-3.5" /> Based on the selected lecture transcript.</p></div>;
 }
 

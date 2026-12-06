@@ -29,6 +29,7 @@ import {
   FileAudio,
   FileDown,
   FileText,
+  Film,
   Flame,
   GraduationCap,
   Headphones,
@@ -93,6 +94,7 @@ import {
   type Stage6Course,
 } from "@/components/stage6-workspace";
 import { AiStudyLab } from "@/components/ai-study-lab";
+import { VideoStudio } from "@/components/video-studio";
 import { StudyGroups } from "@/components/study-groups";
 import type { PlannerData } from "@/components/study-planner";
 import { StudyCalendar } from "@/components/study-calendar";
@@ -118,6 +120,7 @@ type View =
   | "quizzes"
   | "planner"
   | "study-lab"
+  | "video-studio"
   | "study-groups"
   | "assistant"
   | "profile";
@@ -195,6 +198,7 @@ const navItems: Array<{ id: View; label: string; icon: typeof Home; section?: st
   { id: "flashcards", label: "Flashcards", icon: Layers3, section: "STUDY TOOLS" },
   { id: "quizzes", label: "Practice quizzes", icon: CircleHelp },
   { id: "study-lab", label: "AI Study Lab", icon: Sparkles },
+  { id: "video-studio", label: "Video Studio", icon: Film },
   { id: "study-groups", label: "Study groups", icon: UsersRound },
   { id: "planner", label: "Study planner", icon: CalendarDays, section: "ORGANIZE" },
   { id: "assistant", label: "Ask StudyStation", icon: Bot },
@@ -380,6 +384,8 @@ export function AppShell({
   const [processing, setProcessing] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [autoOpenLectureId, setAutoOpenLectureId] = useState<string | null>(null);
+  const [videoStudioFocusId, setVideoStudioFocusId] = useState<string | null>(null);
+  const [studyLabInitialAction, setStudyLabInitialAction] = useState<"flashcards" | "quiz" | "simplify" | "video" | null>(null);
   const clearAutoOpenLecture = useCallback(() => setAutoOpenLectureId(null), []);
 
   // Active note selected from real lectures
@@ -1060,7 +1066,11 @@ export function AppShell({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ lectureId: created.lectureId }),
       });
-      const processed = (await processResponse.json()) as { error?: string; status?: string };
+      const processed = (await processResponse.json()) as {
+        error?: string;
+        status?: string;
+        transcript?: string;
+      };
       if (!processResponse.ok) {
         setModal(null);
         setView("notes");
@@ -1072,11 +1082,14 @@ export function AppShell({
       }
       // Automatically trigger AI note organization upon successful transcription / extraction
       showToast(isDoc ? "Document extracted! Organizing into structured notes with AI..." : "Transcription finished! Organizing into structured notes with AI...", "info");
+      let generatedNoteData: OrganizedNoteData | undefined;
       try {
         const noteResponse = await fetch(`/api/lectures/${created.lectureId}/notes`, {
           method: "POST",
         });
         if (noteResponse.ok) {
+          const notePayload = (await noteResponse.json().catch(() => null)) as { note?: OrganizedNoteData } | null;
+          generatedNoteData = notePayload?.note;
           showToast(isDoc ? "Lecture document organized into study notes!" : "Lecture transcribed and organized into study notes!", "success");
         } else {
           showToast(isDoc ? "Lecture text ready. You can generate notes from the lecture view." : "Lecture transcript ready. You can generate notes from the lecture view.", "success");
@@ -1093,6 +1106,8 @@ export function AppShell({
             courseId: courseValue || null,
             status: "ready",
             sourceType: /\.(pdf|docx|doc|pptx|ppt|txt|md|rtf)$/i.test(file.name) ? "document" : "audio",
+            transcript: processed.transcript ?? null,
+            note: generatedNoteData,
             createdAt: new Date().toISOString(),
             durationSeconds: null,
             processingError: null,
@@ -1587,135 +1602,176 @@ export function AppShell({
           )}
 
           {view === "dashboard" && (
-            <Stage6Dashboard
-              data={liveDashboard}
-              plannerData={plannerData}
-              fullName={profile.fullName}
-              onCapture={() => {
-                setModal("capture");
-                setSourceTab("upload");
-              }}
-              onAssistant={() => navigate("assistant")}
-              onGroups={() => navigate("study-groups")}
-              onOpenCourse={(id) => {
-                setSelectedCourseId(id);
-                setView("courses");
-                setSearch("");
-              }}
-              onOpenCourses={() => navigate("courses")}
-              onOpenLectures={() => navigate("notes")}
-              onOpenPlanner={() => navigate("planner")}
-            />
+            <div key="view-dashboard" className="view-stage-enter">
+              <Stage6Dashboard
+                data={liveDashboard}
+                plannerData={plannerData}
+                fullName={profile.fullName}
+                onCapture={() => {
+                  setModal("capture");
+                  setSourceTab("upload");
+                }}
+                onAssistant={() => navigate("assistant")}
+                onGroups={() => navigate("study-groups")}
+                onOpenCourse={(id) => {
+                  setSelectedCourseId(id);
+                  setView("courses");
+                  setSearch("");
+                }}
+                onOpenCourses={() => navigate("courses")}
+                onOpenLectures={() => navigate("notes")}
+                onOpenPlanner={() => navigate("planner")}
+              />
+            </div>
           )}
 
           {view === "profile" && (
-            <ProfileSettings
-              profile={profile}
-              theme={theme}
-              onThemeChange={setTheme}
-            />
+            <div key="view-profile" className="view-stage-enter">
+              <ProfileSettings
+                profile={profile}
+                theme={theme}
+                onThemeChange={setTheme}
+              />
+            </div>
           )}
 
           {view === "courses" && (
-            <Stage6Courses
-              data={liveDashboard}
-              search={search}
-              selectedCourseId={selectedCourseId}
-              onOpenCourse={setSelectedCourseId}
-            onOpenLecture={openNote}
-              onCapture={() => {
-                setModal("capture");
-                setSourceTab("upload");
-              }}
-            />
+            <div key="view-courses" className="view-stage-enter">
+              <Stage6Courses
+                data={liveDashboard}
+                search={search}
+                selectedCourseId={selectedCourseId}
+                onOpenCourse={setSelectedCourseId}
+                onOpenLecture={openNote}
+                onCapture={() => {
+                  setModal("capture");
+                  setSourceTab("upload");
+                }}
+              />
+            </div>
           )}
 
           {(view === "lectures" || view === "notes") && (
-            <FunctionalNotesView
-              lectures={liveDashboard.lectures}
-              courses={liveDashboard.courses}
-              timezone={liveDashboard.timezone}
-              search={search}
-              onNote={openNote}
-              onCapture={() => setModal("capture")}
-              onOpenStudyLab={() => navigate("study-lab")}
-              onDelete={handleDeleteLecture}
-            />
+            <div key="view-notes" className="view-stage-enter">
+              <FunctionalNotesView
+                lectures={liveDashboard.lectures}
+                courses={liveDashboard.courses}
+                timezone={liveDashboard.timezone}
+                search={search}
+                onNote={openNote}
+                onCapture={() => setModal("capture")}
+                onOpenStudyLab={() => navigate("study-lab")}
+                onDelete={handleDeleteLecture}
+              />
+            </div>
           )}
 
           {view === "flashcards" && (
-            <FunctionalFlashcardsView
-              courses={liveDashboard.courses}
-              lectures={liveDashboard.lectures}
-              progress={plannerData.progress}
-              onOpenStudyLab={() => navigate("study-lab")}
-            />
+            <div key="view-flashcards" className="view-stage-enter">
+              <FunctionalFlashcardsView
+                courses={liveDashboard.courses}
+                lectures={liveDashboard.lectures}
+                progress={plannerData.progress}
+                onOpenStudyLab={() => navigate("study-lab")}
+              />
+            </div>
           )}
 
           {view === "quizzes" && (
-            <QuizProgressView
-              progress={plannerData.progress}
-              hasError={plannerData.errors.progress}
-              onOpenStudyLab={() => navigate("study-lab")}
-              timezone={liveDashboard.timezone}
-            />
+            <div key="view-quizzes" className="view-stage-enter">
+              <QuizProgressView
+                progress={plannerData.progress}
+                hasError={plannerData.errors.progress}
+                onOpenStudyLab={() => navigate("study-lab")}
+                timezone={liveDashboard.timezone}
+              />
+            </div>
           )}
 
           {view === "planner" && (
-            <StudyCalendar data={plannerData} courses={liveDashboard.courses} timezone={liveDashboard.timezone} />
+            <div key="view-planner" className="view-stage-enter">
+              <StudyCalendar data={plannerData} courses={liveDashboard.courses} timezone={liveDashboard.timezone} />
+            </div>
           )}
 
-          {view === "study-lab" && <AiStudyLab onNavigate={(v) => navigate(v as View)} />}
+          {view === "study-lab" && (
+            <div key="view-study-lab" className="view-stage-enter">
+              <AiStudyLab
+                initialAction={studyLabInitialAction}
+                onNavigate={(v, videoId) => {
+                  setStudyLabInitialAction(null);
+                  if (videoId) setVideoStudioFocusId(videoId);
+                  navigate(v as View);
+                }}
+              />
+            </div>
+          )}
+
+          {view === "video-studio" && (
+            <div key="view-video-studio" className="view-stage-enter">
+              <VideoStudio
+                initialVideoId={videoStudioFocusId}
+                onCreateInStudyLab={() => {
+                  setStudyLabInitialAction("video");
+                  navigate("study-lab");
+                }}
+              />
+            </div>
+          )}
 
           {view === "study-groups" && (
-            <StudyGroups
-              courses={dashboardData.courses
-                .filter((course) => !course.archived)
-                .map(({ id, title, code }) => ({ id, title, code }))}
-              inviteToken={params.get("invite")}
-              initialGroupId={params.get("group")}
-              callSessionId={params.get("call")}
-            />
+            <div key="view-study-groups" className="view-stage-enter">
+              <StudyGroups
+                courses={dashboardData.courses
+                  .filter((course) => !course.archived)
+                  .map(({ id, title, code }) => ({ id, title, code }))}
+                inviteToken={params.get("invite")}
+                initialGroupId={params.get("group")}
+                callSessionId={params.get("call")}
+              />
+            </div>
           )}
 
           {view === "assistant" && (
-            <FunctionalAssistantView
-              studentName={firstName}
-              lectures={liveDashboard.lectures}
-              courses={liveDashboard.courses}
-              selectedLectureId={selectedChatLectureId}
-              setSelectedLectureId={setSelectedChatLectureId}
-              messages={messages}
-              input={chatInput}
-              setInput={setChatInput}
-              loading={chatLoading}
-              ask={askAssistant}
-              chatThreads={chatThreads}
-              activeChatId={activeChatId}
-              onNewChat={() => {
-                const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `chat-${Date.now()}`;
-                setActiveChatId(id);
-                setMessages([welcomeChatMessage(firstName)]);
-              }}
-              onOpenChat={(threadId) => {
-                const thread = chatThreads.find((item) => item.id === threadId);
-                if (!thread) return;
-                setActiveChatId(thread.id);
-                setMessages(thread.messages.length ? thread.messages : [welcomeChatMessage(firstName)]);
-              }}
-              onDeleteChat={(threadId) => {
-                setChatThreads((previous) => {
-                  const next = previous.filter((item) => item.id !== threadId);
-                  saveStoredChatThreads(next);
-                  return next;
-                });
-                if (threadId === activeChatId) {
+            <div key="view-assistant" className="view-stage-enter">
+              <FunctionalAssistantView
+                studentName={firstName}
+                lectures={liveDashboard.lectures}
+                courses={liveDashboard.courses}
+                selectedLectureId={selectedChatLectureId}
+                setSelectedLectureId={setSelectedChatLectureId}
+                messages={messages}
+                input={chatInput}
+                setInput={setChatInput}
+                loading={chatLoading}
+                ask={askAssistant}
+                chatThreads={chatThreads}
+                activeChatId={activeChatId}
+                onNewChat={() => {
                   const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `chat-${Date.now()}`;
                   setActiveChatId(id);
                   setMessages([welcomeChatMessage(firstName)]);
-                }
-              }}
-            />
+                }}
+                onOpenChat={(threadId) => {
+                  const thread = chatThreads.find((item) => item.id === threadId);
+                  if (!thread) return;
+                  setActiveChatId(thread.id);
+                  setMessages(thread.messages.length ? thread.messages : [welcomeChatMessage(firstName)]);
+                }}
+                onDeleteChat={(threadId) => {
+                  setChatThreads((previous) => {
+                    const next = previous.filter((item) => item.id !== threadId);
+                    saveStoredChatThreads(next);
+                    return next;
+                  });
+                  if (threadId === activeChatId) {
+                    const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `chat-${Date.now()}`;
+                    setActiveChatId(id);
+                    setMessages([welcomeChatMessage(firstName)]);
+                  }
+                }}
+              />
+            </div>
           )}
         </main>
         </PullToRefresh>
@@ -1794,12 +1850,18 @@ export function AppShell({
 
       {modal === "note" && activeLectureNote && (
         <FunctionalNoteModal
-          lecture={activeLectureNote}
+          lecture={liveDashboard.lectures.find((l) => l.id === activeLectureNote.id) ?? activeLectureNote}
           course={activeLectureNote.courseId ? courseMap.get(activeLectureNote.courseId) : undefined}
           timezone={liveDashboard.timezone}
           close={() => setModal(null)}
           onNoteUpdated={(note) => {
             setActiveLectureNote((prev) => (prev ? { ...prev, note } : null));
+            setLiveDashboard((prev) => ({
+              ...prev,
+              lectures: prev.lectures.map((l) =>
+                l.id === activeLectureNote.id ? { ...l, note } : l
+              ),
+            }));
           }}
           onStudyLab={() => {
             setModal(null);
@@ -2148,8 +2210,9 @@ function FunctionalNoteModal({
   onDeleteLecture?: (lecture: Stage6Lecture) => void;
 }) {
   const router = useRouter();
-  const [note, setNote] = useState<OrganizedNoteData | null>(lecture.note ?? null);
-  const [modalTab, setModalTab] = useState<"notes" | "transcript">(lecture.note ? "notes" : "notes");
+  const [generatedNote, setGeneratedNote] = useState<OrganizedNoteData | null>(null);
+  const note = generatedNote ?? lecture.note ?? null;
+  const [modalTab, setModalTab] = useState<"notes" | "transcript">("notes");
   const [notesFullscreen, setNotesFullscreen] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [copiedTranscript, setCopiedTranscript] = useState(false);
@@ -2178,7 +2241,7 @@ function FunctionalNoteModal({
       if (!res.ok) {
         throw new Error(data.error || "Failed to organize lecture notes.");
       }
-      setNote(data.note);
+      setGeneratedNote(data.note);
       setModalTab("notes");
       onNoteUpdated?.(data.note);
       router.refresh();
@@ -2438,9 +2501,9 @@ function FunctionalNoteModal({
                           <X className="size-4" />
                         </button>
                       </div>
-                      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
-                        <div className="mx-auto max-w-3xl">
-                          <OrganizedNotesDisplay note={note} />
+                      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-10 sm:py-8">
+                        <div className="mx-auto w-full max-w-5xl">
+                          <OrganizedNotesDisplay note={note} fullscreen />
                         </div>
                       </div>
                     </div>
@@ -2762,38 +2825,6 @@ function FunctionalFlashcardsView({
       </div>
 
       <GeneratedFlashcardsLibrary onOpenStudyLab={onOpenStudyLab} />
-
-      {/* Course Decks List */}
-      <div>
-        <h3 className="text-sm font-extrabold text-[#17132d]">Your Course Decks</h3>
-        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {courses.map((course) => {
-            const courseLectures = lectures.filter((l) => l.courseId === course.id);
-            return (
-              <div key={course.id} className="glass-panel rounded-2xl p-5 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <span
-                    className="rounded-lg px-2.5 py-1 text-[9px] font-black text-white"
-                    style={{ backgroundColor: course.color }}
-                  >
-                    {course.code}
-                  </span>
-                  <span className="text-[10px] font-bold text-[#868093]">{courseLectures.length} lectures</span>
-                </div>
-                <h4 className="mt-3 text-sm font-extrabold text-[#17132d]">{course.title}</h4>
-                <div className="mt-4 flex gap-2">
-                  <button
-                    onClick={onOpenStudyLab}
-                    className="flex-1 rounded-xl bg-[#eeeaff] py-2 text-[10px] font-extrabold text-[#7259e8] hover:bg-[#e4ddff]"
-                  >
-                    Generate Cards
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
     </div>
   );
 }

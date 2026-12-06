@@ -170,7 +170,7 @@ export async function POST(request: Request) {
         .eq("id", lecture.id)
         .eq("user_id", user.id);
       if (saveMultiError) throw new Error(saveMultiError.message || "Failed to save transcript.");
-      return NextResponse.json({ lectureId: lecture.id, status: "ready", parts: partNames.length });
+      return NextResponse.json({ lectureId: lecture.id, status: "ready", parts: partNames.length, transcript: cleanTranscript });
     }
 
     const { data: object, error: downloadError } = await storageClient.storage
@@ -203,7 +203,7 @@ export async function POST(request: Request) {
         .eq("user_id", user.id);
       if (saveDocError) throw new Error(saveDocError.message || "Failed to save document content.");
 
-      return NextResponse.json({ lectureId: lecture.id, status: "ready", wordCount: extracted.wordCount });
+      return NextResponse.json({ lectureId: lecture.id, status: "ready", wordCount: extracted.wordCount, transcript: cleanTranscript });
     }
 
     if (!hasExpectedMediaHeader(bytes, lecture.mime_type)) throw new Error("The uploaded file contents do not match the selected media format.");
@@ -247,7 +247,7 @@ export async function POST(request: Request) {
       .eq("status", "processing");
     if (saveError) throw new Error("The transcript could not be saved.");
 
-    return NextResponse.json({ lectureId: lecture.id, status: "ready" });
+    return NextResponse.json({ lectureId: lecture.id, status: "ready", transcript: cleanTranscript });
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : "Lecture transcription failed.";
     console.error("Lecture transcription failed", {

@@ -292,7 +292,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
     try {
       const res = await fetch("/api/admin/overview");
       if (res.status === 401) {
-        router.push("/admin/login");
+        router.push("/");
         return;
       }
       const data = await res.json();
@@ -413,10 +413,10 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
   const handleLogout = async () => {
     try {
       await fetch("/api/admin/auth", { method: "DELETE" });
-      router.push("/admin/login");
+      router.push("/");
       router.refresh();
     } catch {
-      router.push("/admin/login");
+      router.push("/");
     }
   };
 

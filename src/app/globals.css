@@ -1112,3 +1112,222 @@ html[data-theme="dark"] .workspace-shell [aria-modal="true"] section {
   border-radius: 22px !important;
   box-shadow: 0 20px 60px rgba(23, 19, 45, 0.16) !important;
 }
+
+/* ——— Sleek Loading & App Animations ——— */
+@keyframes ss-view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ss-modal-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes ss-float-slow {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes ss-spin-halo {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ss-shimmer-bar {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(210%);
+  }
+}
+
+@keyframes ss-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@keyframes ss-flashcard-next {
+  from {
+    opacity: 0;
+    transform: translateX(24px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes ss-flashcard-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-24px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes ss-know-pop {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.45);
+  }
+  50% {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 10px rgba(52, 211, 153, 0);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0);
+  }
+}
+
+.view-stage-enter {
+  animation: ss-view-enter 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ss-float-slow {
+  animation: ss-float-slow 4.2s ease-in-out infinite;
+}
+
+.ss-spin-halo {
+  animation: ss-spin-halo 6.5s linear infinite;
+}
+
+.ss-shimmer-bar {
+  animation: ss-shimmer-bar 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.ss-skeleton {
+  background: linear-gradient(90deg, #ede9f8 25%, #f6f4fc 50%, #ede9f8 75%);
+  animation: ss-skeleton-pulse 1.5s ease-in-out infinite;
+}
+
+.workspace-shell .glass-panel {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
+}
+
+.workspace-shell .glass-panel:hover {
+  transform: translateY(-2px);
+}
+
+.workspace-shell [role="dialog"] > div,
+.workspace-shell [aria-modal="true"] > div {
+  animation: ss-modal-pop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.workspace-shell button:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* ——— 3D Flip Flashcards & Deck Motion ——— */
+.flashcard-3d-scene {
+  perspective: 1400px;
+}
+
+.flashcard-3d-inner {
+  position: relative;
+  display: grid;
+  width: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+  cursor: pointer;
+}
+
+.flashcard-3d-inner:hover {
+  transform: translateY(-3px) rotateX(1.5deg);
+}
+
+.flashcard-3d-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.flashcard-3d-inner.is-flipped:hover {
+  transform: rotateY(180deg) translateY(-3px) rotateX(1.5deg);
+}
+
+.flashcard-3d-face {
+  grid-area: 1 / 1;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 24px;
+  background: linear-gradient(145deg, #ffffff 0%, #f5f1ff 100%);
+  border: 1.5px solid #dfd7f7;
+  box-shadow: 0 14px 34px rgba(114, 89, 232, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.flashcard-3d-back {
+  transform: rotateY(180deg);
+  background: linear-gradient(145deg, #f5f2ff 0%, #ede8ff 100%);
+  border-color: #bfb0f4;
+  box-shadow: 0 16px 38px rgba(114, 89, 232, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+html[data-theme="dark"] .workspace-shell .flashcard-3d-face {
+  background: linear-gradient(160deg, #35314c 0%, #242136 100%);
+  border-color: #5b557a;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .workspace-shell .flashcard-3d-back {
+  background: linear-gradient(160deg, #3c3463 0%, #252042 100%);
+  border-color: #8470e8;
+}
+
+.flashcard-slide-next {
+  animation: ss-flashcard-next 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.flashcard-slide-prev {
+  animation: ss-flashcard-prev 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.flashcard-know-pop {
+  animation: ss-know-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-stage-enter,
+  .ss-float-slow,
+  .ss-spin-halo,
+  .ss-shimmer-bar,
+  .ss-skeleton,
+  .flashcard-slide-next,
+  .flashcard-slide-prev,
+  .flashcard-know-pop {
+    animation: none !important;
+  }
+  .flashcard-3d-inner {
+    transition: transform 0.01s !important;
+  }
+}

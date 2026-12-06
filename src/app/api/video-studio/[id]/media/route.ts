@@ -1,0 +1,184 @@
+import fs from "fs/promises";
+import { createReadStream, existsSync } from "fs";
+import { Readable } from "stream";
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  VIDEO_BUCKET,
+  getLocalRenderCachePaths,
+  isLocalCachePath,
+} from "@/lib/video-studio-server";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+type RouteContext = { params: Promise<{ id: string }> };
+
+export async function GET(request: Request, context: RouteContext) {
+  const { id } = await context.params;
+  if (!uuidPattern.test(id)) {
+    return NextResponse.json({ error: "Video not found." }, { status: 404 });
+  }
+
+  let supabase;
+  try {
+    supabase = await createClient();
+  } catch {
+    return NextResponse.json({ error: "Video Studio is not configured." }, { status: 503 });
+  }
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+  if (authError || !user) {
+    return NextResponse.json({ error: "Sign in to watch or download this video." }, { status: 401 });
+  }
+
+  const { data: video, error } = await supabase
+    .from("video_generations")
+    .select("id, user_id, title, video_storage_path, thumbnail_storage_path, generation_status")
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (error || !video) {
+    return NextResponse.json({ error: "Video not found." }, { status: 404 });
+  }
+
+  if (video.generation_status !== "completed" || !video.video_storage_path) {
+    return NextResponse.json({ error: "Video rendering is not finished yet." }, { status: 409 });
+  }
+
+  const url = new URL(request.url);
+  const isThumb = url.searchParams.get("thumb") === "1";
+  const isDownload = url.searchParams.get("download") === "1";
+  const safeFilename = `${video.title.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 60) || "studystation-lesson"}.mp4`;
+
+  const targetStoragePath = isThumb ? video.thumbnail_storage_path : video.video_storage_path;
+
+  if (isLocalCachePath(targetStoragePath)) {
+    const { mp4Path, thumbPath } = getLocalRenderCachePaths(user.id, id);
+    const filePath = isThumb ? thumbPath : mp4Path;
+    if (!existsSync(filePath)) {
+      return NextResponse.json(
+        { error: "Rendered file is no longer in temporary server cache.", expired: true },
+        { status: 404 }
+      );
+    }
+
+    const stat = await fs.stat(filePath);
+    const totalSize = stat.size;
+    const contentType = isThumb ? "image/png" : "video/mp4";
+
+    if (isThumb) {
+      const buf = await fs.readFile(filePath);
+      return new Response(buf, {
+        status: 200,
+        headers: {
+          "Content-Type": contentType,
+          "Content-Length": String(buf.length),
+          "Cache-Control": "private, max-age=3600",
+        },
+      });
+    }
+
+    const baseHeaders: Record<string, string> = {
+      "Content-Type": contentType,
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "private, no-store",
+    };
+    if (isDownload) {
+      baseHeaders["Content-Disposition"] = `attachment; filename="${safeFilename}"`;
+    }
+
+    const rangeHeader = request.headers.get("range");
+    if (rangeHeader && rangeHeader.startsWith("bytes=")) {
+      const [startStr, endStr] = rangeHeader.replace("bytes=", "").split("-");
+      const start = Math.max(0, Number.parseInt(startStr, 10) || 0);
+      const end = endStr ? Math.min(totalSize - 1, Number.parseInt(endStr, 10)) : totalSize - 1;
+      const chunkSize = Math.max(0, end - start + 1);
+      const nodeStream = createReadStream(filePath, { start, end });
+      const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
+
+      return new Response(webStream, {
+        status: 206,
+        headers: {
+          ...baseHeaders,
+          "Content-Length": String(chunkSize),
+          "Content-Range": `bytes ${start}-${end}/${totalSize}`,
+        },
+      });
+    }
+
+    const nodeStream = createReadStream(filePath);
+    const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
+    return new Response(webStream, {
+      status: 200,
+      headers: {
+        ...baseHeaders,
+        "Content-Length": String(totalSize),
+      },
+    });
+  }
+
+  // Legacy Supabase Storage signed URL fallback (only used if a row was previously stored in bucket)
+  const storagePath = targetStoragePath || video.video_storage_path;
+  let signedUrl: string | null = null;
+  const { data: userSigned } = await supabase.storage
+    .from(VIDEO_BUCKET)
+    .createSignedUrl(storagePath, 3600, isDownload && !isThumb ? { download: safeFilename } : undefined);
+  signedUrl = userSigned?.signedUrl ?? null;
+
+  if (!signedUrl) {
+    try {
+      const admin = createAdminClient();
+      const { data: adminSigned } = await admin.storage
+        .from(VIDEO_BUCKET)
+        .createSignedUrl(storagePath, 3600, isDownload && !isThumb ? { download: safeFilename } : undefined);
+      signedUrl = adminSigned?.signedUrl ?? null;
+    } catch {
+      /* ignore */
+    }
+  }
+
+  if (!signedUrl) {
+    return NextResponse.json({ error: "Video file could not be accessed." }, { status: 404 });
+  }
+
+  return NextResponse.redirect(signedUrl, 302);
+}
+
+/**
+ * Deletes the temporary server-side render files once the client confirms it cached the MP4 locally in IndexedDB.
+ */
+export async function DELETE(_request: Request, context: RouteContext) {
+  const { id } = await context.params;
+  if (!uuidPattern.test(id)) {
+    return NextResponse.json({ error: "Video not found." }, { status: 404 });
+  }
+
+  let supabase;
+  try {
+    supabase = await createClient();
+  } catch {
+    return NextResponse.json({ error: "Unavailable" }, { status: 503 });
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { mp4Path, thumbPath } = getLocalRenderCachePaths(user.id, id);
+  await Promise.all([
+    fs.rm(mp4Path, { force: true }).catch(() => undefined),
+    fs.rm(thumbPath, { force: true }).catch(() => undefined),
+  ]);
+
+  return NextResponse.json({ purged: true });
+}

@@ -56,10 +56,13 @@ export function GeneratedFlashcardsLibrary({ onOpenStudyLab }: { onOpenStudyLab:
   const [cardIndex, setCardIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [masteredCount, setMasteredCount] = useState(0);
+  const [slideDir, setSlideDir] = useState<"next" | "prev">("next");
+  const [knowBurstKey, setKnowBurstKey] = useState(0);
   const selected = decks.find((deck) => deck.id === selectedId) ?? decks[0] ?? null;
 
   function moveCard(direction: number) {
     if (!selected) return;
+    setSlideDir(direction >= 0 ? "next" : "prev");
     setCardIndex((index) => (index + direction + selected.output.cards.length) % selected.output.cards.length);
     setFlipped(false);
   }
@@ -95,16 +98,58 @@ export function GeneratedFlashcardsLibrary({ onOpenStudyLab }: { onOpenStudyLab:
                   <div className="flashcard-stage rounded-[24px] border border-[#e9e5ef] bg-white p-5 sm:p-7">
                     <div className="flex items-center justify-between gap-3">
                       <span className="rounded-full bg-[#eeeaff] px-3 py-1 text-[9px] font-black text-[#7259e8]">CARD {cardIndex + 1} OF {selected.output.cards.length}</span>
-                      <span className="text-[10px] font-bold text-[#868093]">{masteredCount} marked as known</span>
+                      <span
+                        key={knowBurstKey}
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold text-[#1f6b48] bg-[#e9f7ef] transition ${knowBurstKey > 0 ? "flashcard-know-pop" : ""}`}
+                      >
+                        {masteredCount} marked as known
+                      </span>
                     </div>
-                    <button type="button" onClick={() => setFlipped((value) => !value)} className="flashcard-face mt-5 flex min-h-[210px] w-full flex-col items-center justify-center rounded-[22px] border border-[#e5ddfa] p-6 text-center transition hover:shadow-md">
-                      <span className="flashcard-chip rounded-full px-3 py-1 text-[9px] font-black shadow-sm">{flipped ? "ANSWER" : "QUESTION · TAP TO REVEAL"}</span>
-                      <p className="flashcard-text mt-5 text-base font-extrabold leading-7">{flipped ? cleanFlashcardText(selected.output.cards[cardIndex].back) : selected.output.cards[cardIndex].front}</p>
-                    </button>
-                    <div className="mt-4 flex items-center justify-between gap-2">
-                      <button type="button" onClick={() => moveCard(-1)} className="flashcard-nav inline-flex h-9 items-center gap-1 rounded-xl border border-[#e9e5ef] px-3 text-[10px] font-bold text-[#3d3650]"><ChevronLeft className="size-4" /> Previous</button>
-                      <button type="button" onClick={() => { setMasteredCount((count) => count + 1); moveCard(1); }} className="flashcard-know inline-flex h-9 items-center gap-1 rounded-xl px-3 text-[10px] font-extrabold"><CheckCircle2 className="size-4" /> Got it</button>
-                      <button type="button" onClick={() => moveCard(1)} className="flashcard-nav inline-flex h-9 items-center gap-1 rounded-xl border border-[#e9e5ef] px-3 text-[10px] font-bold text-[#3d3650]">Next <ChevronRight className="size-4" /></button>
+
+                    {/* Smooth animated deck progress bar */}
+                    <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#efeafd]">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#7259e8] to-[#34d399] transition-all duration-300 ease-out"
+                        style={{ width: `${((cardIndex + 1) / Math.max(1, selected.output.cards.length)) * 100}%` }}
+                      />
+                    </div>
+
+                    {/* 3D Flip Stage */}
+                    <div
+                      key={`${selected.id}-${cardIndex}`}
+                      className={`flashcard-3d-scene mt-5 ${slideDir === "next" ? "flashcard-slide-next" : "flashcard-slide-prev"}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setFlipped((value) => !value)}
+                        className={`flashcard-3d-inner min-h-[220px] ${flipped ? "is-flipped" : ""}`}
+                        aria-label={flipped ? "Show question" : "Flip flashcard to reveal answer"}
+                      >
+                        {/* Front: Question */}
+                        <div className="flashcard-3d-face flex min-h-[220px] flex-col items-center justify-center p-6 text-center">
+                          <span className="flashcard-chip rounded-full px-3 py-1 text-[9px] font-black shadow-xs">
+                            QUESTION · TAP TO FLIP
+                          </span>
+                          <p className="flashcard-text mt-5 text-base font-extrabold leading-7">
+                            {selected.output.cards[cardIndex].front}
+                          </p>
+                        </div>
+                        {/* Back: Answer */}
+                        <div className="flashcard-3d-face flashcard-3d-back flex min-h-[220px] flex-col items-center justify-center p-6 text-center">
+                          <span className="rounded-full bg-[#7259e8] px-3 py-1 text-[9px] font-black text-white shadow-xs">
+                            ANSWER
+                          </span>
+                          <p className="flashcard-text mt-5 text-base font-extrabold leading-7">
+                            {cleanFlashcardText(selected.output.cards[cardIndex].back)}
+                          </p>
+                        </div>
+                      </button>
+                    </div>
+
+                    <div className="mt-5 flex items-center justify-between gap-2">
+                      <button type="button" onClick={() => moveCard(-1)} className="flashcard-nav inline-flex h-9 items-center gap-1 rounded-xl border border-[#e9e5ef] px-3 text-[10px] font-bold text-[#3d3650] transition hover:bg-[#faf9fe]"><ChevronLeft className="size-4" /> Previous</button>
+                      <button type="button" onClick={() => { setMasteredCount((count) => count + 1); setKnowBurstKey((k) => k + 1); moveCard(1); }} className="flashcard-know inline-flex h-9 items-center gap-1 rounded-xl px-3.5 text-[10px] font-extrabold transition hover:brightness-95"><CheckCircle2 className="size-4" /> Got it</button>
+                      <button type="button" onClick={() => moveCard(1)} className="flashcard-nav inline-flex h-9 items-center gap-1 rounded-xl border border-[#e9e5ef] px-3 text-[10px] font-bold text-[#3d3650] transition hover:bg-[#faf9fe]">Next <ChevronRight className="size-4" /></button>
                     </div>
                   </div>
                   <aside className="rounded-[24px] bg-[#17132d] p-5 text-white">
@@ -133,8 +178,11 @@ export function GeneratedQuizLibrary() {
   const [requestError, setRequestError] = useState("");
   const [quizFullscreen, setQuizFullscreen] = useState(false);
   const [quizMode, setQuizMode] = useState<"practice" | "test">("practice");
-  const [testTimeLeftSeconds, setTestTimeLeftSeconds] = useState(600);
+  const [timedDurationMinutes, setTimedDurationMinutes] = useState(15);
+  const [testTimeLeftSeconds, setTestTimeLeftSeconds] = useState(900);
   const [testTimerRunning, setTestTimerRunning] = useState(false);
+
+  const selected = quizzes.find((quiz) => quiz.id === selectedId) ?? quizzes[0] ?? null;
 
   useEffect(() => {
     if (quizMode !== "test" || !testTimerRunning) return;
@@ -143,7 +191,7 @@ export function GeneratedQuizLibrary() {
         if (prev <= 1) {
           clearInterval(interval);
           setTestTimerRunning(false);
-          void saveAttempt();
+          setChecked(true);
           return 0;
         }
         return prev - 1;
@@ -160,8 +208,6 @@ export function GeneratedQuizLibrary() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [quizFullscreen]);
-
-  const selected = quizzes.find((quiz) => quiz.id === selectedId) ?? quizzes[0] ?? null;
 
   function selectQuiz(id: string) {
     setSelectedId(id);
@@ -233,7 +279,7 @@ export function GeneratedQuizLibrary() {
                         type="button"
                         onClick={() => {
                           setQuizMode("test");
-                          setTestTimeLeftSeconds(Math.max(5, selected.output.questions.length * 1) * 60);
+                          setTestTimeLeftSeconds(timedDurationMinutes * 60);
                           setTestTimerRunning(true);
                         }}
                         className={`px-2 py-0.5 rounded-md transition ${quizMode === "test" ? "bg-[#7259e8] text-white shadow-2xs" : "text-[#625b73]"}`}
@@ -245,20 +291,37 @@ export function GeneratedQuizLibrary() {
 
                   <div className="flex items-center gap-2">
                     {quizMode === "test" && (
-                      <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black tabular-nums ${
-                        testTimeLeftSeconds < 60
-                          ? "bg-[#fff1ef] text-[#dc2626] animate-pulse"
-                          : "bg-[#f5f2ff] text-[#7259e8]"
-                      }`}>
-                        <Clock className="size-3" />
-                        {Math.floor(testTimeLeftSeconds / 60)}:{String(testTimeLeftSeconds % 60).padStart(2, "0")}
-                      </span>
+                      <>
+                        <select
+                          aria-label="Timed test duration"
+                          value={timedDurationMinutes}
+                          onChange={(e) => {
+                            const mins = Number(e.target.value);
+                            setTimedDurationMinutes(mins);
+                            setTestTimeLeftSeconds(mins * 60);
+                            setTestTimerRunning(true);
+                          }}
+                          className="h-7 rounded-lg border border-[#e2dcf2] bg-white px-1.5 text-[10px] font-bold text-[#4e4661] outline-none"
+                        >
+                          {[5, 10, 15, 20, 30, 45].map((m) => (
+                            <option key={m} value={m}>{m}m</option>
+                          ))}
+                        </select>
+                        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black tabular-nums ${
+                          testTimeLeftSeconds < 60
+                            ? "bg-[#fff1ef] text-[#dc2626] animate-pulse"
+                            : "bg-[#f5f2ff] text-[#7259e8]"
+                        }`}>
+                          <Clock className="size-3" />
+                          {Math.floor(testTimeLeftSeconds / 60)}:{String(testTimeLeftSeconds % 60).padStart(2, "0")}
+                        </span>
+                      </>
                     )}
                     <button
                       type="button"
                       onClick={() => {
                         if (quizMode === "test" && !testTimerRunning) {
-                          setTestTimeLeftSeconds(Math.max(5, selected.output.questions.length * 1) * 60);
+                          setTestTimeLeftSeconds(timedDurationMinutes * 60);
                           setTestTimerRunning(true);
                         }
                         setQuizFullscreen(true);
@@ -309,7 +372,7 @@ export function GeneratedQuizLibrary() {
                   type="button"
                   onClick={() => {
                     setQuizMode("test");
-                    setTestTimeLeftSeconds(Math.max(5, selected.output.questions.length * 1) * 60);
+                    setTestTimeLeftSeconds(timedDurationMinutes * 60);
                     setTestTimerRunning(true);
                   }}
                   className={`px-2 py-0.5 rounded-md transition ${quizMode === "test" ? "bg-[#7259e8] text-white shadow-2xs" : "text-[#625b73]"}`}
@@ -319,14 +382,31 @@ export function GeneratedQuizLibrary() {
               </div>
 
               {quizMode === "test" && (
-                <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-black tabular-nums ${
-                  testTimeLeftSeconds < 60
-                    ? "bg-[#fff1ef] text-[#dc2626] animate-pulse"
-                    : "bg-[#f5f2ff] text-[#7259e8]"
-                }`}>
-                  <Clock className="size-3.5" />
-                  {Math.floor(testTimeLeftSeconds / 60)}:{String(testTimeLeftSeconds % 60).padStart(2, "0")}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    aria-label="Timed test duration"
+                    value={timedDurationMinutes}
+                    onChange={(e) => {
+                      const mins = Number(e.target.value);
+                      setTimedDurationMinutes(mins);
+                      setTestTimeLeftSeconds(mins * 60);
+                      setTestTimerRunning(true);
+                    }}
+                    className="h-8 rounded-lg border border-[#e2dcf2] bg-white px-2 text-xs font-bold text-[#4e4661] outline-none"
+                  >
+                    {[5, 10, 15, 20, 30, 45].map((m) => (
+                      <option key={m} value={m}>{m} min</option>
+                    ))}
+                  </select>
+                  <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-black tabular-nums ${
+                    testTimeLeftSeconds < 60
+                      ? "bg-[#fff1ef] text-[#dc2626] animate-pulse"
+                      : "bg-[#f5f2ff] text-[#7259e8]"
+                  }`}>
+                    <Clock className="size-3.5" />
+                    {Math.floor(testTimeLeftSeconds / 60)}:{String(testTimeLeftSeconds % 60).padStart(2, "0")}
+                  </span>
+                </div>
               )}
 
               <button type="button" onClick={() => setQuizFullscreen(false)} className="grid size-9 shrink-0 place-items-center rounded-xl border border-[#e6e2eb] bg-white text-[#5f586d] hover:bg-[#f4f1fb]" aria-label="Exit full screen quiz">
@@ -334,30 +414,30 @@ export function GeneratedQuizLibrary() {
               </button>
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
-            <div className="mx-auto max-w-2xl space-y-3">
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-10 sm:py-8">
+            <div className="mx-auto w-full max-w-5xl space-y-5">
               {selected.output.questions.map((question, index) => (
-                <fieldset key={`fs-${selected.id}-${index}`} className="rounded-xl border border-[#ebe7f0] p-3 sm:p-4">
-                  <legend className="px-1 text-[11px] font-extrabold text-[#28233a]">Q{index + 1}. {question.question}</legend>
-                  <div className="mt-2 space-y-1.5">
+                <fieldset key={`fs-${selected.id}-${index}`} className="rounded-2xl border border-[#ebe7f0] p-5 sm:p-6">
+                  <legend className="px-1 text-base sm:text-lg font-extrabold leading-relaxed text-[#28233a]">Q{index + 1}. {question.question}</legend>
+                  <div className="mt-3 space-y-2.5">
                     {question.choices.map((choice, choiceIndex) => (
-                      <label key={`fs-${choiceIndex}-${choice}`} className={`flex cursor-pointer items-start gap-2 rounded-lg p-2 text-[11px] leading-5 ${answers[index] === choiceIndex ? "bg-[#f3f0ff]" : "hover:bg-[#faf9fc]"}`}>
-                        <input type="radio" name={`fs-generated-quiz-${selected.id}-${index}`} checked={answers[index] === choiceIndex} onChange={() => { setAnswers((previous) => ({ ...previous, [index]: choiceIndex })); setChecked(false); setMessage(""); setRequestError(""); }} className="mt-0.5 accent-[#7259e8]" />
+                      <label key={`fs-${choiceIndex}-${choice}`} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 sm:p-4 text-sm sm:text-[15px] leading-6 transition ${answers[index] === choiceIndex ? "border-[#8e78ea] bg-[#f3f0ff] font-bold" : "border-[#ece8f2] hover:bg-[#faf9fc]"}`}>
+                        <input type="radio" name={`fs-generated-quiz-${selected.id}-${index}`} checked={answers[index] === choiceIndex} onChange={() => { setAnswers((previous) => ({ ...previous, [index]: choiceIndex })); setChecked(false); setMessage(""); setRequestError(""); }} className="mt-1 size-4 shrink-0 accent-[#7259e8]" />
                         <span>{choice}</span>
                       </label>
                     ))}
                   </div>
                   {checked && (
-                    <p className={`mt-2 rounded-lg p-2 text-[11px] leading-5 ${answers[index] === question.correctIndex ? "bg-[#e9f7ef] text-[#287451]" : "bg-[#fff1ef] text-[#a44e48]"}`}>
+                    <p className={`mt-3 rounded-xl p-3.5 text-sm leading-relaxed ${answers[index] === question.correctIndex ? "bg-[#e9f7ef] text-[#287451]" : "bg-[#fff1ef] text-[#a44e48]"}`}>
                       <b>{answers[index] === question.correctIndex ? "Right answer." : `Wrong answer. Correct answer: ${question.choices[question.correctIndex]}.`}</b> {question.explanation}
                     </p>
                   )}
                 </fieldset>
               ))}
-              {requestError && <p role="alert" className="rounded-lg bg-[#fff1ef] p-2.5 text-[11px] font-semibold text-[#a44e48]">{requestError}</p>}
-              {message && <p role="status" className="rounded-lg bg-[#e9f7ef] p-2.5 text-[11px] font-semibold text-[#287451]">{message}</p>}
-              <button type="button" disabled={saving} onClick={() => void saveAttempt()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#17132d] py-3 text-[12px] font-extrabold text-white disabled:opacity-60">
-                {saving && <LoaderCircle className="size-3.5 animate-spin" />} {checked ? "Save another attempt" : "Check answers and save attempt"}
+              {requestError && <p role="alert" className="rounded-xl bg-[#fff1ef] p-3 text-sm font-semibold text-[#a44e48]">{requestError}</p>}
+              {message && <p role="status" className="rounded-xl bg-[#e9f7ef] p-3 text-sm font-semibold text-[#287451]">{message}</p>}
+              <button type="button" disabled={saving} onClick={() => void saveAttempt()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#17132d] py-3.5 text-sm font-extrabold text-white disabled:opacity-60">
+                {saving && <LoaderCircle className="size-4 animate-spin" />} {checked ? "Save another attempt" : "Check answers and save attempt"}
               </button>
             </div>
           </div>

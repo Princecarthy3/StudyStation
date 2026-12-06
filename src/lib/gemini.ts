@@ -32,27 +32,31 @@ export function getGeminiStudyModel(): string {
     process.env.GEMINI_STUDY_MODEL?.trim() ||
     process.env.GEMINI_MODEL?.trim();
 
-  // If env has deprecated or removed models, sanitize to supported production models
+  // If env has deprecated or retired models, sanitize to active production Flash models
   if (
     !envModel ||
     envModel.includes("gemini-1.5") ||
     envModel.includes("gemini-1.0") ||
-    envModel.includes("gemini-2.0")
+    envModel.includes("gemini-2.0") ||
+    envModel === "gemini-2.5-flash" ||
+    envModel === "gemini-2.5-flash-lite"
   ) {
-    return "gemini-2.5-flash";
+    return "gemini-3-flash-preview";
   }
 
   if (envModel.includes("gemini-2.5-pro")) {
-    return "gemini-3.1-pro-preview";
+    return "gemini-3-flash-preview";
   }
 
   return envModel;
 }
 
 const FALLBACK_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-3.1-pro-preview",
+  "gemini-3-flash-preview",
+  "gemini-3.1-flash-lite-preview",
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-flash-latest",
 ];
 
 function isHighDemandOrTemporaryError(status: number, message: string): boolean {
@@ -113,11 +117,13 @@ export async function geminiChat(
   if (
     model.includes("gemini-1.5") ||
     model.includes("gemini-1.0") ||
-    model.includes("gemini-2.0")
+    model.includes("gemini-2.0") ||
+    model === "gemini-2.5-flash" ||
+    model === "gemini-2.5-flash-lite"
   ) {
-    model = "gemini-2.5-flash";
+    model = "gemini-3-flash-preview";
   } else if (model.includes("gemini-2.5-pro")) {
-    model = "gemini-3.1-pro-preview";
+    model = "gemini-3-flash-preview";
   }
 
   const triedModels = new Set(options?.triedModels ?? []);

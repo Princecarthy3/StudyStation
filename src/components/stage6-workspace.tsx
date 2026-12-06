@@ -529,7 +529,7 @@ function ReadableNoteText({ text }: { text: string }) {
   });
 }
 
-export function OrganizedNotesDisplay({ note }: { note: OrganizedNoteData }) {
+export function OrganizedNotesDisplay({ note, fullscreen = false }: { note: OrganizedNoteData; fullscreen?: boolean }) {
   const [revealedQuestions, setRevealedQuestions] = useState<Record<number, boolean>>({});
   const [checkedActions, setCheckedActions] = useState<Record<number, boolean>>({});
 
@@ -539,17 +539,21 @@ export function OrganizedNotesDisplay({ note }: { note: OrganizedNoteData }) {
   const questions = note.content?.studyQuestions ?? [];
   const checklist = note.content?.actionChecklist ?? [];
 
+  const fsBody = fullscreen ? "text-[15px] sm:text-base leading-relaxed" : "text-xs leading-relaxed";
+  const fsSmall = fullscreen ? "text-sm sm:text-[15px] leading-relaxed" : "text-[11px] leading-relaxed";
+  const fsHeading = fullscreen ? "text-sm sm:text-base" : "text-xs";
+
   return (
-    <div className="mt-4 space-y-6">
+    <div className={fullscreen ? "mt-4 space-y-8" : "mt-4 space-y-6"}>
       {/* Executive Summary */}
-      <div className="rounded-2xl border border-[#e2daf8] bg-gradient-to-br from-[#faf8ff] via-[#f7f5ff] to-[#f2efff] p-5 shadow-sm">
+      <div className={`rounded-2xl border border-[#e2daf8] bg-gradient-to-br from-[#faf8ff] via-[#f7f5ff] to-[#f2efff] ${fullscreen ? "p-6 sm:p-7" : "p-5"} shadow-sm`}>
         <div className="flex items-center gap-2">
           <span className="grid size-7 place-items-center rounded-lg bg-[#7259e8] text-white">
             <Sparkles className="size-3.5" />
           </span>
-          <h3 className="text-xs font-black uppercase tracking-wider text-[#7259e8]">Executive Summary</h3>
+          <h3 className={`${fsHeading} font-black uppercase tracking-wider text-[#7259e8]`}>Executive Summary</h3>
         </div>
-        <p className="mt-3 text-xs leading-relaxed text-[#352e46]"><ReadableNoteText text={note.summary} /></p>
+        <p className={`mt-3 ${fsBody} text-[#352e46]`}><ReadableNoteText text={note.summary} /></p>
       </div>
 
       {/* Key Concepts / Vocabulary */}
@@ -559,14 +563,14 @@ export function OrganizedNotesDisplay({ note }: { note: OrganizedNoteData }) {
             <span className="grid size-6 place-items-center rounded-lg bg-[#efe9fb] text-[#7259e8]">
               <BookOpen className="size-3.5" />
             </span>
-            <h4 className="text-xs font-black uppercase tracking-wider text-[#17132d]">Key Concepts & Vocabulary</h4>
-            <span className="rounded-full bg-[#f0edf7] px-2 py-0.5 text-[9px] font-bold text-[#767082]">{terms.length}</span>
+            <h4 className={`${fsHeading} font-black uppercase tracking-wider text-[#17132d]`}>Key Concepts & Vocabulary</h4>
+            <span className="rounded-full bg-[#f0edf7] px-2 py-0.5 text-[10px] font-bold text-[#767082]">{terms.length}</span>
           </div>
-          <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
             {terms.map((item, idx) => (
-              <div key={idx} className="rounded-xl border border-[#eae5f2] bg-white p-3.5 transition hover:border-[#cfc3f5] hover:shadow-sm">
-                <p className="break-words text-[11px] font-black text-[#7259e8]"><ReadableNoteText text={item.term} /></p>
-                <p className="mt-1 break-words text-[11px] leading-relaxed text-[#564e65]"><ReadableNoteText text={item.definition} /></p>
+              <div key={idx} className={`rounded-xl border border-[#eae5f2] bg-white ${fullscreen ? "p-4 sm:p-5" : "p-3.5"} transition hover:border-[#cfc3f5] hover:shadow-sm`}>
+                <p className={`break-words ${fullscreen ? "text-sm sm:text-base" : "text-[11px]"} font-black text-[#7259e8]`}><ReadableNoteText text={item.term} /></p>
+                <p className={`mt-1.5 break-words ${fsSmall} text-[#564e65]`}><ReadableNoteText text={item.definition} /></p>
               </div>
             ))}
           </div>
@@ -580,23 +584,23 @@ export function OrganizedNotesDisplay({ note }: { note: OrganizedNoteData }) {
             <span className="grid size-6 place-items-center rounded-lg bg-[#efe9fb] text-[#7259e8]">
               <Layers3 className="size-3.5" />
             </span>
-            <h4 className="text-xs font-black uppercase tracking-wider text-[#17132d]">Lecture Breakdown</h4>
+            <h4 className={`${fsHeading} font-black uppercase tracking-wider text-[#17132d]`}>Lecture Breakdown</h4>
           </div>
           {sections.map((section, idx) => (
-            <div key={idx} className="rounded-2xl border border-[#ebe7f2] bg-white p-5 shadow-sm">
-              <h5 className="text-[13px] font-black text-[#17132d]"><ReadableNoteText text={section.heading} /></h5>
-              <p className="mt-2 text-xs leading-relaxed text-[#403950] whitespace-pre-line"><ReadableNoteText text={section.body} /></p>
+            <div key={idx} className={`rounded-2xl border border-[#ebe7f2] bg-white ${fullscreen ? "p-6 sm:p-7" : "p-5"} shadow-sm`}>
+              <h5 className={`${fullscreen ? "text-base sm:text-lg" : "text-[13px]"} font-black text-[#17132d]`}><ReadableNoteText text={section.heading} /></h5>
+              <p className={`mt-2.5 ${fsBody} text-[#403950] whitespace-pre-line`}><ReadableNoteText text={section.body} /></p>
               {section.bullets && section.bullets.length > 0 && (
-                <ul className="mt-3 space-y-1.5 border-l-2 border-[#7259e8]/30 pl-3">
+                <ul className="mt-3.5 space-y-2 border-l-2 border-[#7259e8]/30 pl-4">
                   {section.bullets.map((bullet, bIdx) => (
-                    <li key={bIdx} className="text-[11px] leading-relaxed text-[#5a5367]">
+                    <li key={bIdx} className={`${fsSmall} text-[#5a5367]`}>
                       • <ReadableNoteText text={bullet} />
                     </li>
                   ))}
                 </ul>
               )}
               {section.takeaways && section.takeaways.length > 0 && (
-                <div className="mt-3 rounded-xl bg-[#f5f3fc] px-3.5 py-2 text-[10px] text-[#634cc7]">
+                <div className={`mt-3.5 rounded-xl bg-[#f5f3fc] px-4 py-2.5 ${fullscreen ? "text-xs sm:text-sm" : "text-[10px]"} text-[#634cc7]`}>
                   <span className="font-extrabold uppercase tracking-wide">Key Insight: </span>
                   <ReadableNoteText text={section.takeaways.join("; ")} />
                 </div>
@@ -608,17 +612,17 @@ export function OrganizedNotesDisplay({ note }: { note: OrganizedNoteData }) {
 
       {/* High-Yield Exam Takeaways */}
       {takeaways.length > 0 && (
-        <div className="rounded-2xl border border-[#cbe9d8] bg-[#f4fbf7] p-5">
+        <div className={`rounded-2xl border border-[#cbe9d8] bg-[#f4fbf7] ${fullscreen ? "p-6 sm:p-7" : "p-5"}`}>
           <div className="flex items-center gap-2">
             <span className="grid size-6 place-items-center rounded-lg bg-[#d4f2e1] text-[#22774d]">
               <Check className="size-3.5" />
             </span>
-            <h4 className="text-xs font-black uppercase tracking-wider text-[#1d6b43]">High-Yield Exam Takeaways</h4>
+            <h4 className={`${fsHeading} font-black uppercase tracking-wider text-[#1d6b43]`}>High-Yield Exam Takeaways</h4>
           </div>
-          <ul className="mt-3 space-y-2">
+          <ul className="mt-3 space-y-2.5">
             {takeaways.map((takeaway, idx) => (
-              <li key={idx} className="flex items-start gap-2 text-xs leading-relaxed text-[#2a5d40]">
-                <span className="mt-1 size-1.5 shrink-0 rounded-full bg-[#2da365]" />
+              <li key={idx} className={`flex items-start gap-2.5 ${fsBody} text-[#2a5d40]`}>
+                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-[#2da365]" />
                 <span><ReadableNoteText text={takeaway} /></span>
               </li>
             ))}
@@ -633,16 +637,16 @@ export function OrganizedNotesDisplay({ note }: { note: OrganizedNoteData }) {
             <span className="grid size-6 place-items-center rounded-lg bg-[#efe9fb] text-[#7259e8]">
               <Clock3 className="size-3.5" />
             </span>
-            <h4 className="text-xs font-black uppercase tracking-wider text-[#17132d]">Active Recall Questions</h4>
-            <span className="text-[10px] text-[#868093]">(Test yourself before reading the answer)</span>
+            <h4 className={`${fsHeading} font-black uppercase tracking-wider text-[#17132d]`}>Active Recall Questions</h4>
+            <span className={`${fullscreen ? "text-xs sm:text-sm" : "text-[10px]"} text-[#868093]`}>(Test yourself before reading the answer)</span>
           </div>
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {questions.map((q, idx) => {
               const isRevealed = Boolean(revealedQuestions[idx]);
               return (
-                <div key={idx} className="rounded-xl border border-[#ebe7f2] bg-white p-4 shadow-sm">
+                <div key={idx} className={`rounded-xl border border-[#ebe7f2] bg-white ${fullscreen ? "p-5" : "p-4"} shadow-sm`}>
                   <div className="flex items-start justify-between gap-3">
-                    <p className="text-xs font-bold text-[#17132d]">
+                    <p className={`${fsBody} font-bold text-[#17132d]`}>
                       <span className="font-black text-[#7259e8]">Q{idx + 1}. </span>
                       <ReadableNoteText text={q.question} />
                     </p>
@@ -650,14 +654,14 @@ export function OrganizedNotesDisplay({ note }: { note: OrganizedNoteData }) {
                       <button
                         type="button"
                         onClick={() => setRevealedQuestions((prev) => ({ ...prev, [idx]: !prev[idx] }))}
-                        className="shrink-0 rounded-lg bg-[#f4f1fa] px-2.5 py-1 text-[9px] font-extrabold text-[#7259e8] hover:bg-[#eae4f7]"
+                        className={`shrink-0 rounded-lg bg-[#f4f1fa] px-3 py-1.5 ${fullscreen ? "text-xs" : "text-[9px]"} font-extrabold text-[#7259e8] hover:bg-[#eae4f7]`}
                       >
                         {isRevealed ? "Hide answer" : "Show answer"}
                       </button>
                     )}
                   </div>
                   {isRevealed && q.answer && (
-                    <div className="mt-3 rounded-lg border border-[#e5def7] bg-[#faf8ff] p-3 text-[11px] leading-relaxed text-[#4e4560]">
+                    <div className={`mt-3 rounded-lg border border-[#e5def7] bg-[#faf8ff] p-3.5 ${fsSmall} text-[#4e4560]`}>
                       <span className="font-black text-[#7259e8]">Answer: </span>
                       <ReadableNoteText text={q.answer} />
                     </div>
@@ -671,18 +675,18 @@ export function OrganizedNotesDisplay({ note }: { note: OrganizedNoteData }) {
 
       {/* Study Action Checklist */}
       {checklist.length > 0 && (
-        <div className="rounded-2xl border border-[#ebe7f2] bg-[#faf9fd] p-4.5">
-          <h4 className="text-xs font-black uppercase tracking-wider text-[#5f586d]">Next Revision Steps</h4>
-          <div className="mt-2.5 space-y-2">
+        <div className={`rounded-2xl border border-[#ebe7f2] bg-[#faf9fd] ${fullscreen ? "p-5 sm:p-6" : "p-4.5"}`}>
+          <h4 className={`${fsHeading} font-black uppercase tracking-wider text-[#5f586d]`}>Next Revision Steps</h4>
+          <div className="mt-3 space-y-2.5">
             {checklist.map((item, idx) => {
               const isDone = Boolean(checkedActions[idx]);
               return (
-                <label key={idx} className="flex cursor-pointer items-start gap-2 text-xs text-[#40384f]">
+                <label key={idx} className={`flex cursor-pointer items-start gap-2.5 ${fsBody} text-[#40384f]`}>
                   <input
                     type="checkbox"
                     checked={isDone}
                     onChange={() => setCheckedActions((prev) => ({ ...prev, [idx]: !prev[idx] }))}
-                    className="mt-0.5 accent-[#7259e8]"
+                    className="mt-1 size-4 accent-[#7259e8]"
                   />
                   <span className={isDone ? "line-through opacity-60" : ""}><ReadableNoteText text={item} /></span>
                 </label>
@@ -1344,9 +1348,9 @@ export function LectureStudio({
               <X className="size-4" />
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
-            <div className="mx-auto max-w-3xl">
-              <OrganizedNotesDisplay note={selected.note} />
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-10 sm:py-8">
+            <div className="mx-auto w-full max-w-5xl">
+              <OrganizedNotesDisplay note={selected.note} fullscreen />
             </div>
           </div>
         </div>
