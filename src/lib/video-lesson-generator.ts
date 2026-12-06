@@ -230,18 +230,16 @@ function assertLessonShape(value: unknown, durationTier: VideoDurationTier): ass
   const hasTitle = typeof lesson.title === "string" && lesson.title.trim().length > 0;
   const hasScenes = Array.isArray(lesson.scenes) && lesson.scenes.length > 0;
   const hasIntro = typeof lesson.introduction === "string" && lesson.introduction.trim().length > 0;
-  // Accept partial lesson objects — normalizeVideoStoryboard fills missing fields and scene visuals.
   if (!hasTitle && !hasScenes && !hasIntro) {
     throw new Error("Lesson output is empty (missing title, introduction, and scenes).");
   }
-  // Soft scene count guidance only; do not hard-fail on tier bounds (normalize will pad/trim).
   if (hasScenes) {
     const tier = DURATION_TIER_CONFIG[durationTier];
-    if (lesson.scenes.length > tier.maxScenes + 4) {
-      (lesson as { scenes: unknown[] }).scenes = (lesson.scenes as unknown[]).slice(0, tier.maxScenes + 2);
+    const scenes = lesson.scenes as unknown[];
+    if (scenes.length > tier.maxScenes + 4) {
+      lesson.scenes = scenes.slice(0, tier.maxScenes + 2);
     }
   }
-  void durationTier;
 }
 
 function parseAndNormalize(response: ProviderResponse, input: GenerateLessonInput): VideoStoryboard {
@@ -275,31 +273,30 @@ function defaultProviders(): LessonProviderAdapters {
         let usedModel = model;
         let finishReason: string | undefined;
         let text = "";
-        const common = {
-          model,
-          temperature: 0.25 as const,
-          maxOutputTokens,
-          responseMimeType: "application/json" as const,
-          timeoutMs: PROVIDER_TIMEOUT_MS,
-          silentProviderLogs: true,
-          onModelUsed: (actual: string) => { usedModel = actual; },
-          onFinishReason: (reason?: string) => { finishReason = reason; },
-        };
         try {
-          // First try with structured schema (when supported).
-          text = await geminiChat(messages, { ...common, responseJsonSchema });
-        } catch (firstError) {
-          // Same path as Study Lab quizzes/flashcards: JSON mime type only, no schema constraint.
-          try {
-            text = await geminiChat(messages, { ...common, temperature: 0.2 });
-          } catch (secondError) {
-            const msg = firstError instanceof Error ? firstError.message : String(firstError);
-            if (/empty response/i.test(msg)) {
-              text = "";
-            } else {
-              throw firstError instanceof Error ? firstError : secondError;
-            }
-          }
+          text = await geminiChat(messages, {
+            model,
+            temperature: 0.25,
+            maxOutputTokens,
+            responseMimeType: "application/json",
+            responseJsonSchema,
+            timeoutMs: PROVIDER_TIMEOUT_MS,
+            silentProviderLogs: true,
+            onModelUsed: (actual) => { usedModel = actual; },
+            onFinishReason: (reason) => { finishReason = reason; },
+          });
+        } catch {
+          // Fallback path aligned with Study Lab (JSON mode, no schema constraint).
+          text = await geminiChat(messages, {
+            model,
+            temperature: 0.2,
+            maxOutputTokens,
+            responseMimeType: "application/json",
+            timeoutMs: PROVIDER_TIMEOUT_MS,
+            silentProviderLogs: true,
+            onModelUsed: (actual) => { usedModel = actual; },
+            onFinishReason: (reason) => { finishReason = reason; },
+          });
         }
         return { text, model: usedModel, finishReason };
       },
@@ -320,7 +317,7 @@ function defaultProviders(): LessonProviderAdapters {
 }
 
 function maxOutputTokens(provider: LessonProviderName, tier: VideoDurationTier) {
-  if (provider === "gemini") return tier === "detailed" ? 24_576 : tier === "medium" ? 16_384 : 12_288;
+  if (provider === "gemini") return tier === "detailed" ? 16_384 : 12_288;
   if (provider === "openrouter") return tier === "detailed" ? 4_500 : 3_500;
   return 8_192;
 }
