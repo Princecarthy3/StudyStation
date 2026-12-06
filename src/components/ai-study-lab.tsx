@@ -247,8 +247,7 @@ export function AiStudyLab({
       return;
     }
 
-    if (action === "video_disabled_placeholder") {
-      // kept so structure below is untouched until fully removed
+    if (action === "video" && false) {
       if (videoSourceMode === "topic" && videoTopic.trim().length < 3) {
         setError("Enter a topic or concept (at least 3 characters).");
         return;
@@ -702,14 +701,13 @@ export function AiStudyLab({
                   <button
                     type="button"
                     disabled
-                    onClick={() => void generate()}
-                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7259e8] to-[#8f77ff] text-xs font-black text-white shadow-[0_10px_24px_rgba(114,89,232,0.28)] opacity-70"
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7259e8] to-[#8f77ff] text-xs font-black text-white opacity-70"
                   >
                     <Film className="size-4" />
                     Coming soon
                   </button>
                   <p className="text-center text-[10px] text-[#8a8494]">
-                    Video Studio is <span className="font-bold text-[#7259e8]">coming soon</span> — the production render worker is not hosted yet.
+                    Completed videos appear in <span className="font-bold text-[#7259e8]">Video Studio</span> where you can watch and download them.
                   </p>
                 </div>
               ) : sources.length === 0 ? (
