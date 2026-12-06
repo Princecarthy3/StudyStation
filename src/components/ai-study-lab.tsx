@@ -840,10 +840,6 @@ export function AiStudyLab({
                     <span className="relative mt-1.5 block"><select value={selectedSource} onChange={(event) => setSelectedSource(event.target.value)} className="h-11 w-full appearance-none rounded-xl border border-[#e7e3ec] bg-white px-3 pr-9 text-xs font-semibold outline-none focus:border-[#aa9af0]">{sources.map((lecture) => <option key={lecture.id} value={lecture.id}>{lecture.title}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3 top-3 size-4 text-[#8a8494]" /></span>
                   </label>
 
-                  {action === "simplify" && <label className="mt-4 block text-[10px] font-extrabold text-[#5d5768]">MATERIAL TO SIMPLIFY
-                    <textarea value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={2000} rows={3} placeholder="Paste a difficult passage or name a concept" className="mt-1.5 w-full resize-y rounded-xl border border-[#e7e3ec] p-3 text-xs leading-5 outline-none focus:border-[#aa9af0]" />
-                  </label>}
-
                   <div className={`mt-4 grid gap-3 ${action === "quiz" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
                 <label className="text-[10px] font-extrabold text-[#5d5768]">DIFFICULTY
                   <select value={difficulty} onChange={(event) => setDifficulty(event.target.value)} className="mt-1.5 h-10 w-full rounded-xl border border-[#e7e3ec] bg-white px-3 text-xs font-semibold outline-none focus:border-[#aa9af0]"><option value="introductory">Introductory</option><option value="standard">Standard</option><option value="advanced">Advanced</option></select>

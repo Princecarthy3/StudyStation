@@ -397,7 +397,7 @@ export function AppShell({
     };
   }, []);
   const [videoStudioFocusId, setVideoStudioFocusId] = useState<string | null>(null);
-  const [studyLabInitialAction, setStudyLabInitialAction] = useState<"flashcards" | "quiz" | "simplify" | "video" | null>(null);
+  const [studyLabInitialAction, setStudyLabInitialAction] = useState<"flashcards" | "quiz" | "video" | null>(null);
   const clearAutoOpenLecture = useCallback(() => setAutoOpenLectureId(null), []);
 
   // Active note selected from real lectures
