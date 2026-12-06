@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, ArrowRight, X } from "lucide-react";
+import { isVideoGenerationEnabled } from "@/lib/video-feature";
 
 const TOUR_STORAGE_PREFIX = "studystation-app-tour-v2:";
 
@@ -54,14 +55,18 @@ const TOUR_STEPS: TourStep[] = [
     target: "study-lab",
     view: "study-lab",
     title: "AI Study Lab",
-    body: "Generate flashcards, quizzes, and simplified notes from your lectures. Video lessons are coming soon.",
+    body: isVideoGenerationEnabled()
+      ? "Generate flashcards, quizzes, or narrated HD AI video lessons from your lectures."
+      : "Generate flashcards and practice quizzes from your lectures. Video lessons are coming soon.",
   },
   {
     id: "video-studio",
     target: "video-studio",
     view: "video-studio",
     title: "Video Studio",
-    body: "Coming soon — narrated lesson videos will play here once the render worker is hosted in production.",
+    body: isVideoGenerationEnabled()
+      ? "Watch, replay, and download your generated study videos—saved for crisp, instant playback."
+      : "Coming soon — narrated lesson videos will play here once video generation launches.",
   },
   {
     id: "groups",
