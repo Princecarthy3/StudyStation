@@ -1925,6 +1925,7 @@ export function AppShell({
           setSelectedCourseId(null);
         }}
         onOpenSidebar={() => setSidebarOpen(true)}
+        onCloseSidebar={() => setSidebarOpen(false)}
       />
 
 
