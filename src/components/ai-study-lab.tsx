@@ -82,7 +82,7 @@ const actionDescriptions: Record<LabAction, string> = {
   video: "Generate an animated, narrated video lesson sent to Video Studio.",
 };
 
-const initialActions: LabAction[] = ["flashcards", "quiz", "simplify", "video"];
+const initialActions: LabAction[] = ["flashcards", "quiz", "video"];
 
 const VIDEO_INSTRUCTION_PRESETS = [
   "Explain from scratch",

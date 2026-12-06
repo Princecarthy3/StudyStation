@@ -441,7 +441,7 @@ export function VideoStudio({
   }, [activeVideo]);
 
 
-  const VIDEO_STUDIO_COMING_SOON = true;
+  const VIDEO_STUDIO_COMING_SOON = false;
   if (VIDEO_STUDIO_COMING_SOON) {
     return (
       <div className="space-y-6">
@@ -483,9 +483,8 @@ export function VideoStudio({
           <p className="text-[10px] font-black uppercase tracking-[.15em] text-[#7259e8]">
             VIDEO LIBRARY & PLAYER
           </p>
-          <h1 className="mt-1 flex flex-wrap items-center gap-2 text-[25px] font-black tracking-[-1.1px] text-[#17132d] sm:text-[29px]">
+          <h1 className="mt-1 text-[25px] font-black tracking-[-1.1px] text-[#17132d] sm:text-[29px]">
             Video Studio
-            <span className="rounded-full bg-[#7259e8] px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white">Coming soon</span>
           </h1>
           <p className="mt-1.5 text-[12px] leading-5 text-[#7d7789] sm:text-[13px]">
             Watch and download educational videos created from AI Study Lab. Click any video card below to play it.
