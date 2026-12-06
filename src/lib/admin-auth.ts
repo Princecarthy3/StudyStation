@@ -2,6 +2,7 @@ import "server-only";
 import crypto from "crypto";
 import { cookies } from "next/headers";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const ADMIN_EMAIL =
   process.env.ADMIN_EMAIL?.trim() || "studystation.support@gmail.com";
@@ -92,8 +93,23 @@ export async function getAdminSession(): Promise<AdminSession | null> {
   const verified = verifyAdminToken(cookieToken);
   if (verified) return verified;
 
-  // Fallback: check Supabase auth user
+  // Fallback: check Supabase auth user (handles both standard SSR cookies and raw token cookies)
   try {
+    try {
+      const serverSupabase = await createServerSupabaseClient();
+      const { data: { user } } = await serverSupabase.auth.getUser();
+      if (user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+        return {
+          email: ADMIN_EMAIL,
+          role: "super_admin",
+          issuedAt: Date.now(),
+          expiresAt: Date.now() + SESSION_TTL_MS,
+        };
+      }
+    } catch {
+      // Ignore SSR cookie errors and try raw cookie fallback below
+    }
+
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!url || !key) return null;

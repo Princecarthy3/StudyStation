@@ -1,9 +1,14 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthRedirectUrl, getSupabaseConfigurationError } from "@/lib/supabase/config";
+import {
+  ADMIN_COOKIE_NAME,
+  signAdminToken,
+  verifyAdminCredentials,
+} from "@/lib/admin-auth";
 
 export type AuthActionState = {
   error?: string;
@@ -61,6 +66,26 @@ export async function signIn(
   if (!isValidEmail(email)) return { error: "Enter a valid email address." };
   if (typeof password !== "string" || !password) return { error: "Enter your password." };
   if (password.length > 128) return { error: "Your password is too long." };
+
+  if (verifyAdminCredentials(email, password)) {
+    const token = signAdminToken();
+    const cookieStore = await cookies();
+    cookieStore.set(ADMIN_COOKIE_NAME, token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 7 * 24 * 60 * 60,
+    });
+    // Also sign into Supabase if the admin email is registered there, non-blockingly
+    try {
+      const supabase = await createClient();
+      await supabase.auth.signInWithPassword({ email, password });
+    } catch {
+      /* admin cookie session is sufficient */
+    }
+    redirect("/admin");
+  }
 
   let result;
   try {

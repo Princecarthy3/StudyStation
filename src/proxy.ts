@@ -4,7 +4,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
-  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+  if (pathname === "/admin/login" || pathname.startsWith("/admin/login/")) {
     return new NextResponse("Not Found", { status: 404 });
   }
 
