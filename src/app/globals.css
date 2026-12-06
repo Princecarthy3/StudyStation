@@ -1267,7 +1267,7 @@ html[data-theme="dark"] .workspace-shell [aria-modal="true"] section {
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
@@ -1358,7 +1358,7 @@ html[data-theme="dark"] .workspace-shell [aria-modal="true"] section {
 }
 
 .view-stage-enter {
-  animation: ss-view-enter 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ss-view-enter 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .ss-float-slow {

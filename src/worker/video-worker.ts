@@ -5,6 +5,8 @@ import http from "http";
 import os from "os";
 import path from "path";
 import crypto from "crypto";
+import { execFile } from "child_process";
+import { promisify } from "util";
 import { existsSync } from "fs";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { bundle } from "@remotion/bundler";
@@ -25,6 +27,70 @@ if (existsSync(envLocalPath)) {
 const VIDEO_BUCKET = "video-studio";
 const WORKER_ID = `remotion-worker-${os.hostname()}-${process.pid}`;
 const POLL_INTERVAL_MS = 4000;
+const MAX_RELAY_VIDEOS_PER_USER = 3;
+const execFileAsync = promisify(execFile);
+
+function findFfmpegExecutable(): string | undefined {
+  const envFfmpeg = process.env.FFMPEG_PATH?.trim();
+  if (envFfmpeg && existsSync(envFfmpeg)) return envFfmpeg;
+
+  const platformDir =
+    process.platform === "win32"
+      ? "@remotion/compositor-win32-x64-msvc"
+      : process.platform === "darwin"
+        ? process.arch === "arm64"
+          ? "@remotion/compositor-darwin-arm64"
+          : "@remotion/compositor-darwin-x64"
+        : process.arch === "arm64"
+          ? "@remotion/compositor-linux-arm64-musl"
+          : "@remotion/compositor-linux-x64-musl";
+
+  const binName = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
+  const bundled = path.resolve(process.cwd(), "node_modules", platformDir, binName);
+  if (existsSync(bundled)) return bundled;
+  return "ffmpeg";
+}
+
+async function normalizeMp4ForMobile(mp4Path: string, hasAudio: boolean): Promise<void> {
+  const ffmpegBin = findFfmpegExecutable();
+  if (!ffmpegBin) return;
+
+  const tempFastPath = `${mp4Path}.faststart.mp4`;
+  const args = hasAudio
+    ? [
+        "-y",
+        "-i",
+        mp4Path,
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-ac",
+        "2",
+        "-ar",
+        "44100",
+        "-movflags",
+        "+faststart",
+        tempFastPath,
+      ]
+    : ["-y", "-i", mp4Path, "-c", "copy", "-movflags", "+faststart", tempFastPath];
+
+  try {
+    await execFileAsync(ffmpegBin, args, { timeout: 60_000, windowsHide: true });
+    const stat = await fs.stat(tempFastPath).catch(() => null);
+    if (stat && stat.size > 10_000) {
+      await fs.rename(tempFastPath, mp4Path);
+    }
+  } catch (err) {
+    console.warn(
+      `[VideoWorker] Mobile faststart remux skipped (${err instanceof Error ? err.message : String(err)})`
+    );
+  } finally {
+    await fs.rm(tempFastPath, { force: true }).catch(() => undefined);
+  }
+}
 
 type JobRecord = {
   id: string;
@@ -260,11 +326,11 @@ class JobStoreAdapter {
     const mp4Buffer = await fs.readFile(params.mp4Path);
     const thumbBuffer = await fs.readFile(params.thumbPath);
     const storageMode =
-      process.env.VIDEO_STORAGE_MODE?.trim().toLowerCase() === "supabase"
-        ? "supabase"
-        : "device-cache";
+      process.env.VIDEO_STORAGE_MODE?.trim().toLowerCase() === "local-only"
+        ? "local-only"
+        : "relay";
 
-    if (this.admin && storageMode === "device-cache") {
+    if (this.admin && storageMode === "local-only") {
       const safeUserId = params.job.user_id.replace(/[^a-zA-Z0-9_-]/g, "");
       const safeJobId = params.job.id.replace(/[^a-zA-Z0-9_-]/g, "");
       const cacheDir = path.join(os.tmpdir(), "studystation-video-cache", safeUserId);
@@ -317,6 +383,29 @@ class JobStoreAdapter {
         .eq("id", params.job.id);
 
       if (doneErr) throw new Error(`Failed completing job: ${doneErr.message}`);
+
+      // Keep Supabase Storage usage minimal by retaining only the newest rolling relay MP4s per user
+      // (devices cache full MP4s locally inside IndexedDB).
+      try {
+        const { data: userVideoObjects } = await this.admin.storage
+          .from(VIDEO_BUCKET)
+          .list(`${params.job.user_id}/videos`, {
+            limit: 100,
+            sortBy: { column: "created_at", order: "desc" },
+          });
+        const staleMp4Paths = (userVideoObjects ?? [])
+          .filter((item) => item.name.endsWith(".mp4") && item.name !== `${params.job.id}.mp4`)
+          .slice(Math.max(0, MAX_RELAY_VIDEOS_PER_USER - 1))
+          .map((item) => `${params.job.user_id}/videos/${item.name}`);
+
+        if (staleMp4Paths.length > 0) {
+          await this.admin.storage.from(VIDEO_BUCKET).remove(staleMp4Paths);
+          console.log(`[VideoWorker] Pruned ${staleMp4Paths.length} older relay MP4(s) to conserve Supabase Storage.`);
+        }
+      } catch {
+        /* non-fatal cleanup */
+      }
+
       return;
     }
 
@@ -364,6 +453,29 @@ class JobStoreAdapter {
         .eq("id", params.job.id);
 
       if (doneErr) throw new Error(`Failed completing job: ${doneErr.message}`);
+
+      // Keep Supabase Storage usage minimal by retaining only the newest rolling relay MP4s per user
+      // (devices cache full MP4s locally inside IndexedDB).
+      try {
+        const { data: userVideoObjects } = await this.admin.storage
+          .from(VIDEO_BUCKET)
+          .list(`${params.job.user_id}/videos`, {
+            limit: 100,
+            sortBy: { column: "created_at", order: "desc" },
+          });
+        const staleMp4Paths = (userVideoObjects ?? [])
+          .filter((item) => item.name.endsWith(".mp4") && item.name !== `${params.job.id}.mp4`)
+          .slice(Math.max(0, MAX_RELAY_VIDEOS_PER_USER - 1))
+          .map((item) => `${params.job.user_id}/videos/${item.name}`);
+
+        if (staleMp4Paths.length > 0) {
+          await this.admin.storage.from(VIDEO_BUCKET).remove(staleMp4Paths);
+          console.log(`[VideoWorker] Pruned ${staleMp4Paths.length} older relay MP4(s) to conserve Supabase Storage.`);
+        }
+      } catch {
+        /* non-fatal cleanup */
+      }
+
       return;
     }
 
@@ -625,6 +737,7 @@ async function processJob(store: JobStoreAdapter, job: JobRecord): Promise<void>
     console.log(
       `[VideoWorker] MP4 render finished in ${((Date.now() - renderStartMs) / 1000).toFixed(1)}s.`
     );
+    await normalizeMp4ForMobile(mp4Path, audioBuffers.size > 0);
 
     // Strip audioSrc for thumbnail still so Chromium doesn't load audio streams just for 1 frame
     const stillStoryboard: VideoStoryboard = {

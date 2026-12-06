@@ -16,7 +16,37 @@ export const dynamic = "force-dynamic";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type RouteContext = { params: Promise<{ id: string }> };
 
+function parseByteRange(rangeHeader: string, totalSize: number): { start: number; end: number } | null {
+  const raw = rangeHeader.replace(/^bytes=/i, "").trim();
+  if (!raw || totalSize <= 0) return null;
+  const [startStr, endStr] = raw.split("-");
+
+  if (!startStr && endStr) {
+    const suffixLength = Number.parseInt(endStr, 10);
+    if (!Number.isFinite(suffixLength) || suffixLength <= 0) return null;
+    const start = Math.max(0, totalSize - suffixLength);
+    return { start, end: totalSize - 1 };
+  }
+
+  const start = Number.parseInt(startStr, 10);
+  if (!Number.isFinite(start) || start < 0 || start >= totalSize) return null;
+
+  const parsedEnd = endStr ? Number.parseInt(endStr, 10) : totalSize - 1;
+  const end = Number.isFinite(parsedEnd) ? Math.min(totalSize - 1, parsedEnd) : totalSize - 1;
+  if (end < start) return null;
+
+  return { start, end };
+}
+
+export async function HEAD(request: Request, context: RouteContext) {
+  return handleMediaRequest(request, context, true);
+}
+
 export async function GET(request: Request, context: RouteContext) {
+  return handleMediaRequest(request, context, false);
+}
+
+async function handleMediaRequest(request: Request, context: RouteContext, headOnly: boolean) {
   const { id } = await context.params;
   if (!uuidPattern.test(id)) {
     return NextResponse.json({ error: "Video not found." }, { status: 404 });
@@ -89,17 +119,35 @@ export async function GET(request: Request, context: RouteContext) {
       "Content-Type": contentType,
       "Accept-Ranges": "bytes",
       "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
     };
     if (isDownload) {
       baseHeaders["Content-Disposition"] = `attachment; filename="${safeFilename}"`;
     }
 
+    if (headOnly) {
+      return new Response(null, {
+        status: 200,
+        headers: {
+          ...baseHeaders,
+          "Content-Length": String(totalSize),
+        },
+      });
+    }
+
     const rangeHeader = request.headers.get("range");
-    if (rangeHeader && rangeHeader.startsWith("bytes=")) {
-      const [startStr, endStr] = rangeHeader.replace("bytes=", "").split("-");
-      const start = Math.max(0, Number.parseInt(startStr, 10) || 0);
-      const end = endStr ? Math.min(totalSize - 1, Number.parseInt(endStr, 10)) : totalSize - 1;
-      const chunkSize = Math.max(0, end - start + 1);
+    if (rangeHeader && /^bytes=/i.test(rangeHeader)) {
+      const parsed = parseByteRange(rangeHeader, totalSize);
+      if (!parsed) {
+        return new Response(null, {
+          status: 416,
+          headers: {
+            "Content-Range": `bytes */${totalSize}`,
+          },
+        });
+      }
+      const { start, end } = parsed;
+      const chunkSize = end - start + 1;
       const nodeStream = createReadStream(filePath, { start, end });
       const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
 

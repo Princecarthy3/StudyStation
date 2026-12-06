@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { EducationalVideo } from "@/remotion/EducationalVideo";
+import { YouTubeVideoPlayer } from "@/components/youtube-video-player";
 import {
   VIDEO_FPS,
   VIDEO_HEIGHT,
@@ -155,8 +156,8 @@ export function VideoStudio({
   const [activeVideoId, setActiveVideoId] = useState<string>(initialVideoId || "");
   const [librarySearch, setLibrarySearch] = useState("");
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [deviceCachedMedia, setDeviceCachedMedia] = useState<Record<string, CachedVideoMediaUrls>>({});
-  const [mp4FallbackToInteractive, setMp4FallbackToInteractive] = useState<Record<string, boolean>>({});
 
   const loadLibrary = useCallback(async (quiet = false) => {
     try {
@@ -242,7 +243,7 @@ export function VideoStudio({
     [videos, activeVideoId]
   );
 
-  // Silently cache the selected completed video inside browser IndexedDB so Supabase bucket stays empty
+  // Silently cache the selected completed video inside browser IndexedDB without interrupting active playback
   useEffect(() => {
     if (!activeVideo || activeVideo.generationStatus !== "completed") return;
     if (deviceCachedMedia[activeVideo.id]) return;
@@ -252,10 +253,19 @@ export function VideoStudio({
       const existing = await getCachedVideoEntry(activeVideo.id);
       if (cancelled) return;
       if (existing && existing.videoBlob.size > 0) {
+        const typedVideo =
+          existing.videoBlob.type === "video/mp4"
+            ? existing.videoBlob
+            : new Blob([existing.videoBlob], { type: "video/mp4" });
+        const typedThumb = existing.thumbBlob
+          ? existing.thumbBlob.type === "image/png"
+            ? existing.thumbBlob
+            : new Blob([existing.thumbBlob], { type: "image/png" })
+          : null;
         const media: CachedVideoMediaUrls = {
           id: existing.id,
-          videoUrl: URL.createObjectURL(existing.videoBlob),
-          thumbUrl: existing.thumbBlob ? URL.createObjectURL(existing.thumbBlob) : null,
+          videoUrl: URL.createObjectURL(typedVideo),
+          thumbUrl: typedThumb ? URL.createObjectURL(typedThumb) : null,
           byteLength: existing.byteLength,
           cachedAt: existing.cachedAt,
         };
@@ -268,7 +278,7 @@ export function VideoStudio({
         id: activeVideo.id,
         mediaUrl: activeVideo.videoUrl,
         thumbUrl: activeVideo.thumbnailUrl,
-        purgeServerTempAfterCache: capabilities?.storageMode !== "supabase",
+        purgeServerTempAfterCache: false,
       });
       if (!cancelled && synced) {
         setDeviceCachedMedia((prev) => ({ ...prev, [activeVideo.id]: synced }));
@@ -283,6 +293,74 @@ export function VideoStudio({
   const activeCached = activeVideo ? deviceCachedMedia[activeVideo.id] ?? null : null;
   const resolvedVideoSrc = activeCached?.videoUrl ?? activeVideo?.videoUrl ?? null;
   const resolvedThumbSrc = activeCached?.thumbUrl ?? activeVideo?.thumbnailUrl ?? null;
+
+  const triggerBlobDownload = (url: string, title: string) => {
+    const safeName = `${title.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 60) || "studystation-lesson"}.mp4`;
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = safeName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  };
+
+  const handleDownloadVideo = async (video: VideoItem) => {
+    setDownloadingId(video.id);
+    setError("");
+    setNotice("");
+    try {
+      const existingCached = deviceCachedMedia[video.id]?.videoUrl;
+      if (existingCached) {
+        triggerBlobDownload(existingCached, video.title);
+        return;
+      }
+
+      const dbEntry = await getCachedVideoEntry(video.id);
+      if (dbEntry && dbEntry.videoBlob.size > 0) {
+        const typed =
+          dbEntry.videoBlob.type === "video/mp4"
+            ? dbEntry.videoBlob
+            : new Blob([dbEntry.videoBlob], { type: "video/mp4" });
+        const blobUrl = URL.createObjectURL(typed);
+        setDeviceCachedMedia((prev) => ({
+          ...prev,
+          [video.id]: {
+            id: video.id,
+            videoUrl: blobUrl,
+            thumbUrl: dbEntry.thumbBlob ? URL.createObjectURL(dbEntry.thumbBlob) : null,
+            byteLength: dbEntry.byteLength,
+            cachedAt: dbEntry.cachedAt,
+          },
+        }));
+        triggerBlobDownload(blobUrl, video.title);
+        return;
+      }
+
+      if (!video.videoUrl) {
+        throw new Error("Video file is not ready yet.");
+      }
+
+      const synced = await syncVideoToDeviceCache({
+        id: video.id,
+        mediaUrl: video.videoUrl,
+        thumbUrl: video.thumbnailUrl,
+        purgeServerTempAfterCache: false,
+      });
+
+      if (!synced) {
+        throw new Error(
+          "This video file expired from the server relay before it was saved on this device. Click Retry Render below to prepare a fresh MP4."
+        );
+      }
+
+      setDeviceCachedMedia((prev) => ({ ...prev, [video.id]: synced }));
+      triggerBlobDownload(synced.videoUrl, video.title);
+    } catch (dlErr) {
+      setError(dlErr instanceof Error ? dlErr.message : "Could not download this video.");
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   const selectVideo = useCallback((videoId: string) => {
     setActiveVideoId(videoId);
@@ -315,11 +393,6 @@ export function VideoStudio({
       }
       await deleteCachedVideoEntry(videoId);
       setDeviceCachedMedia((prev) => {
-        const next = { ...prev };
-        delete next[videoId];
-        return next;
-      });
-      setMp4FallbackToInteractive((prev) => {
         const next = { ...prev };
         delete next[videoId];
         return next;
@@ -465,22 +538,24 @@ export function VideoStudio({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {((activeVideo.generationStatus === "completed" && resolvedVideoSrc && !mp4FallbackToInteractive[activeVideo.id]) ||
-                activeVideo.downloadUrl) && (
-                <a
-                  href={activeCached?.videoUrl ?? activeVideo.downloadUrl ?? undefined}
-                  download={
-                    activeCached?.videoUrl
-                      ? `${activeVideo.title.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 60) || "studystation-lesson"}.mp4`
-                      : undefined
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#7259e8] px-3.5 py-2 text-xs font-extrabold text-white transition hover:bg-[#5e47c4]"
+              {activeVideo.generationStatus === "completed" && resolvedVideoSrc && (
+                <button
+                  type="button"
+                  disabled={downloadingId === activeVideo.id}
+                  onClick={() => void handleDownloadVideo(activeVideo)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#7259e8] px-3.5 py-2 text-xs font-extrabold text-white transition hover:bg-[#5e47c4] disabled:opacity-60"
                 >
-                  <Download className="size-3.5" />
+                  {downloadingId === activeVideo.id ? (
+                    <LoaderCircle className="size-3.5 animate-spin" />
+                  ) : (
+                    <Download className="size-3.5" />
+                  )}
                   Download MP4
-                </a>
+                </button>
               )}
-              {activeVideo.generationStatus === "failed" && activeVideo.storyboard && (
+              {(activeVideo.generationStatus === "failed" ||
+                (activeVideo.generationStatus === "completed" && !activeCached)) &&
+                activeVideo.storyboard && (
                 <button
                   type="button"
                   disabled={busyActionId === activeVideo.id}
@@ -490,7 +565,7 @@ export function VideoStudio({
                   <RefreshCw
                     className={`size-3.5 ${busyActionId === activeVideo.id ? "animate-spin" : ""}`}
                   />
-                  Retry Render
+                  {activeVideo.generationStatus === "failed" ? "Retry Render" : "Re-render MP4"}
                 </button>
               )}
               <button
@@ -571,34 +646,38 @@ export function VideoStudio({
             </div>
           )}
 
-          {activeVideo.generationStatus === "completed" &&
-          resolvedVideoSrc &&
-          !mp4FallbackToInteractive[activeVideo.id] ? (
-            <div className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-[#241f3e] bg-[#0e0c1d] shadow-md">
-              <video
-                key={resolvedVideoSrc}
-                src={resolvedVideoSrc}
-                poster={resolvedThumbSrc || undefined}
-                controls
-                playsInline
-                onError={() => {
-                  setMp4FallbackToInteractive((prev) => ({ ...prev, [activeVideo.id]: true }));
-                }}
-                className="aspect-video w-full"
-              />
-            </div>
+          {activeVideo.generationStatus === "completed" && resolvedVideoSrc ? (
+            <YouTubeVideoPlayer
+              key={activeVideo.id}
+              primarySrc={resolvedVideoSrc}
+              fallbackSrc={activeVideo.videoUrl}
+              poster={resolvedThumbSrc}
+              title={activeVideo.title}
+              storyboard={activeVideo.storyboard}
+              onDownload={() => void handleDownloadVideo(activeVideo)}
+              downloading={downloadingId === activeVideo.id}
+              onRetryRender={() => void handleRetryRender(activeVideo.id)}
+              retrying={busyActionId === activeVideo.id}
+            />
           ) : activeVideo.storyboard && timelineMeta ? (
-            <div className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-[#241f3e] bg-[#0e0c1d] shadow-md">
-              <Player
-                component={EducationalVideo}
-                inputProps={{ storyboard: activeVideo.storyboard }}
-                durationInFrames={timelineMeta.totalDurationInFrames}
-                compositionWidth={VIDEO_WIDTH}
-                compositionHeight={VIDEO_HEIGHT}
-                fps={VIDEO_FPS}
-                controls
-                style={{ width: "100%", aspectRatio: "16 / 9" }}
-              />
+            <div className="space-y-2">
+              <div className="mx-auto flex max-w-4xl items-center justify-between rounded-xl border border-[#e5e1ec] bg-[#faf9fd] px-3 py-2 text-[11px] font-semibold text-[#5e47c4]">
+                <span>Visual Slide Preview</span>
+                <span className="text-[#7d7789]">Voice narration unlocks once MP4 rendering completes</span>
+              </div>
+              <div className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-[#241f3e] bg-[#0e0c1d] shadow-md">
+                <Player
+                  component={EducationalVideo}
+                  inputProps={{ storyboard: activeVideo.storyboard }}
+                  durationInFrames={timelineMeta.totalDurationInFrames}
+                  compositionWidth={VIDEO_WIDTH}
+                  compositionHeight={VIDEO_HEIGHT}
+                  fps={VIDEO_FPS}
+                  controls
+                  allowFullscreen
+                  style={{ width: "100%", aspectRatio: "16 / 9" }}
+                />
+              </div>
             </div>
           ) : null}
         </div>

@@ -136,10 +136,19 @@ export async function syncVideoToDeviceCache(params: {
 }): Promise<CachedVideoMediaUrls | null> {
   const existing = await getCachedVideoEntry(params.id);
   if (existing && existing.videoBlob.size > 0) {
+    const typedVideo =
+      existing.videoBlob.type === "video/mp4"
+        ? existing.videoBlob
+        : new Blob([existing.videoBlob], { type: "video/mp4" });
+    const typedThumb = existing.thumbBlob
+      ? existing.thumbBlob.type === "image/png"
+        ? existing.thumbBlob
+        : new Blob([existing.thumbBlob], { type: "image/png" })
+      : null;
     return {
       id: existing.id,
-      videoUrl: URL.createObjectURL(existing.videoBlob),
-      thumbUrl: existing.thumbBlob ? URL.createObjectURL(existing.thumbBlob) : null,
+      videoUrl: URL.createObjectURL(typedVideo),
+      thumbUrl: typedThumb ? URL.createObjectURL(typedThumb) : null,
       byteLength: existing.byteLength,
       cachedAt: existing.cachedAt,
     };
@@ -154,12 +163,14 @@ export async function syncVideoToDeviceCache(params: {
     return null;
   }
 
-  const videoBlob = await mp4Res.blob();
-  if (!videoBlob || videoBlob.size === 0) {
+  const rawVideoBlob = await mp4Res.blob();
+  if (!rawVideoBlob || rawVideoBlob.size === 0) {
     return null;
   }
+  const videoBlob = new Blob([rawVideoBlob], { type: "video/mp4" });
 
-  const thumbBlob = thumbRes && thumbRes.ok ? await thumbRes.blob().catch(() => null) : null;
+  const rawThumbBlob = thumbRes && thumbRes.ok ? await thumbRes.blob().catch(() => null) : null;
+  const thumbBlob = rawThumbBlob && rawThumbBlob.size > 0 ? new Blob([rawThumbBlob], { type: "image/png" }) : null;
   const byteLength = videoBlob.size + (thumbBlob?.size ?? 0);
   const cachedAt = Date.now();
 
@@ -171,7 +182,7 @@ export async function syncVideoToDeviceCache(params: {
     cachedAt,
   });
 
-  if (params.purgeServerTempAfterCache) {
+  if (params.purgeServerTempAfterCache === true) {
     void fetch(`/api/video-studio/${params.id}/media`, { method: "DELETE" }).catch(() => undefined);
   }
 

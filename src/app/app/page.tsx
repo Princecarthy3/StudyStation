@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { SleekLoader } from "@/components/sleek-loader";
 import { createClient } from "@/lib/supabase/server";
+import { getAdminSession } from "@/lib/admin-auth";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { AuthLayout } from "@/app/auth/auth-layout";
 import type { Stage6DashboardData, OrganizedNoteData } from "@/components/stage6-workspace";
@@ -307,6 +308,7 @@ async function ProtectedWorkspace() {
 
   // If the tour column is not migrated yet, treat as incomplete so the tour still runs.
   const workspaceTourCompleted = Boolean((profile as { workspace_tour_completed?: boolean | null }).workspace_tour_completed);
+  const isAdmin = Boolean(await getAdminSession());
 
   return <AppShell profile={{
     id: user.id,
@@ -319,6 +321,7 @@ async function ProtectedWorkspace() {
     avatarUrl,
     avatarPath,
     workspaceTourCompleted,
+    isAdmin,
   }} dashboardData={dashboardData} plannerData={plannerData} />;
 }
 

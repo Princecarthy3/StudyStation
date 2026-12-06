@@ -349,6 +349,7 @@ export function AppShell({
     avatarUrl: string | null;
     avatarPath: string;
     workspaceTourCompleted?: boolean;
+    isAdmin?: boolean;
   };
   dashboardData: Stage6DashboardData;
   plannerData: PlannerData;

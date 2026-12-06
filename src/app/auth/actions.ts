@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthRedirectUrl, getSupabaseConfigurationError } from "@/lib/supabase/config";
 import {
   ADMIN_COOKIE_NAME,
@@ -77,13 +78,79 @@ export async function signIn(
       path: "/",
       maxAge: 7 * 24 * 60 * 60,
     });
-    // Also sign into Supabase if the admin email is registered there, non-blockingly
+
+    // Sign into the normal app session as well so admin credentials open /app directly
+    // and can access the Admin Portal from Profile & settings.
     try {
       const supabase = await createClient();
-      await supabase.auth.signInWithPassword({ email, password });
-    } catch {
-      /* admin cookie session is sufficient */
+      let signInRes = await supabase.auth.signInWithPassword({ email, password });
+
+      if (signInRes.error || !signInRes.data.user) {
+        try {
+          const adminClient = createAdminClient();
+          const { data: listData } = await adminClient.auth.admin.listUsers({
+            page: 1,
+            perPage: 1000,
+          });
+          const existingAdminUser = listData?.users?.find(
+            (u) => u.email?.toLowerCase() === email.toLowerCase()
+          );
+
+          if (existingAdminUser) {
+            await adminClient.auth.admin.updateUserById(existingAdminUser.id, {
+              password,
+              email_confirm: true,
+            });
+          } else {
+            await adminClient.auth.admin.createUser({
+              email,
+              password,
+              email_confirm: true,
+              user_metadata: { full_name: "StudyStation Admin" },
+            });
+          }
+
+          signInRes = await supabase.auth.signInWithPassword({ email, password });
+        } catch {
+          /* fall back to admin dashboard if service role cannot provision Supabase user */
+        }
+      }
+
+      const signedUser = signInRes.data?.user;
+      if (signedUser) {
+        try {
+          const adminClient = createAdminClient();
+          const { data: existingProfile } = await adminClient
+            .from("profiles")
+            .select("id, full_name, onboarding_complete")
+            .eq("id", signedUser.id)
+            .maybeSingle();
+
+          if (!existingProfile) {
+            await adminClient.from("profiles").insert({
+              id: signedUser.id,
+              full_name: "StudyStation Admin",
+              onboarding_complete: true,
+            });
+          } else if (!existingProfile.onboarding_complete) {
+            await adminClient
+              .from("profiles")
+              .update({ onboarding_complete: true })
+              .eq("id", signedUser.id);
+          }
+        } catch {
+          /* non-fatal */
+        }
+
+        redirect(safeNextPath(formData.get("next")));
+      }
+    } catch (err) {
+      if (err && typeof err === "object" && "digest" in err) {
+        throw err;
+      }
+      /* fallback below */
     }
+
     redirect("/admin");
   }
 
@@ -197,6 +264,9 @@ export async function updatePassword(
 export async function signOut() {
   const configurationError = getSupabaseConfigurationError();
   if (configurationError) throw new Error(configurationError);
+
+  const cookieStore = await cookies();
+  cookieStore.delete(ADMIN_COOKIE_NAME);
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signOut();
