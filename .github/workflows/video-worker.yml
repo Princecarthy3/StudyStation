@@ -1,0 +1,96 @@
+name: Video worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Supabase video job UUID (leave empty to process one queued job)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# Serialize duplicate attempts for the same job; separate jobs may use separate hosted runners.
+concurrency:
+  group: video-worker-${{ inputs.job_id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Validate job ID
+        env:
+          VIDEO_JOB_ID: ${{ inputs.job_id }}
+        run: |
+          if [ -n "$VIDEO_JOB_ID" ] && ! [[ "$VIDEO_JOB_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]; then
+            echo "job_id must be a UUID" >&2
+            exit 2
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Build video worker image
+        run: docker build --file Dockerfile.video-worker --tag studystation-video-worker:${{ github.run_id }} .
+
+      - name: Render one video job
+        timeout-minutes: 85
+        env:
+          VIDEO_JOB_ID: ${{ inputs.job_id }}
+          VIDEO_WORKER_ID: gha-${{ github.run_id }}-${{ github.run_attempt }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VIDEO_WORKER_SECRET: ${{ secrets.VIDEO_WORKER_SECRET }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_REGION: ${{ secrets.R2_REGION }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          VIDEO_STORAGE_PROVIDER: r2
+        run: |
+          set -euo pipefail
+          for name in SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY VIDEO_WORKER_SECRET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET_NAME; do
+            if [ -z "${!name}" ]; then echo "Required Actions secret $name is missing" >&2; exit 2; fi
+          done
+          if [ -z "$R2_ACCOUNT_ID" ] && [ -z "$R2_ENDPOINT" ]; then
+            echo "Set either Actions secret R2_ACCOUNT_ID or R2_ENDPOINT" >&2
+            exit 2
+          fi
+          args=(--once)
+          if [ -n "$VIDEO_JOB_ID" ]; then args+=("--job=$VIDEO_JOB_ID"); fi
+          docker run --rm \
+            --env NEXT_PUBLIC_SUPABASE_URL="$SUPABASE_URL" \
+            --env SUPABASE_SERVICE_ROLE_KEY --env VIDEO_WORKER_SECRET \
+            --env VIDEO_WORKER_ID \
+            --env R2_ACCOUNT_ID --env R2_ACCESS_KEY_ID --env R2_SECRET_ACCESS_KEY \
+            --env R2_BUCKET_NAME --env R2_ENDPOINT --env R2_REGION \
+            --env GEMINI_API_KEY --env OPENROUTER_API_KEY --env DEEPSEEK_API_KEY \
+            --env VIDEO_STORAGE_PROVIDER \
+            studystation-video-worker:${{ github.run_id }} "${args[@]}"
+
+      - name: Mark interrupted job failed
+        if: always()
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VIDEO_WORKER_ID: gha-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "Cannot finalize interrupted worker status because required Supabase secrets are missing" >&2
+            exit 0
+          fi
+          curl --fail --silent --show-error --output /dev/null \
+            --request PATCH \
+            --url "$SUPABASE_URL/rest/v1/video_generations?worker_id=eq.$VIDEO_WORKER_ID&generation_status=in.%28preparing_scenes%2Cgenerating_narration%2Crendering%2Csaving%29" \
+            --header "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            --header "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            --header "Content-Type: application/json" \
+            --header "Prefer: return=minimal" \
+            --data '{"generation_status":"failed","error_message":"GitHub Actions render was interrupted or exceeded its step timeout."}'

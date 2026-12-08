@@ -33,9 +33,41 @@ export type SynthesizedAudio = {
 };
 
 const GEMINI_TTS_MODELS = [
+  "gemini-3.8-flash-lite-tts",
+  "gemini-3.8-flash-tts",
   "gemini-2.5-flash-preview-tts",
-  "gemini-3.1-flash-tts-preview",
 ];
+
+type SystemFallbackVoiceSpec = {
+  sapiVoice: string;
+  fallbackSapiVoice: string;
+  rate: number;
+  label: string;
+};
+
+function resolveSystemFallbackVoice(voiceOverride?: string): SystemFallbackVoiceSpec {
+  const envVoice = process.env.VIDEO_TTS_VOICE?.trim();
+  const normalized = isGeminiNarratorVoice(voiceOverride) ? voiceOverride : undefined;
+  switch (normalized) {
+    case "Kore":
+      return { sapiVoice: "Microsoft Zira Desktop", fallbackSapiVoice: "Microsoft David Desktop", rate: 1, label: "Microsoft Zira Desktop (Kore)" };
+    case "Charon":
+      return { sapiVoice: "Microsoft David Desktop", fallbackSapiVoice: "Microsoft Zira Desktop", rate: 0, label: "Microsoft David Desktop (Charon)" };
+    case "Orus":
+      return { sapiVoice: "Microsoft David Desktop", fallbackSapiVoice: "Microsoft Zira Desktop", rate: 1, label: "Microsoft David Desktop (Orus)" };
+    case "Fenrir":
+      return { sapiVoice: "Microsoft David Desktop", fallbackSapiVoice: "Microsoft Zira Desktop", rate: 2, label: "Microsoft David Desktop (Fenrir)" };
+    case "Puck":
+      return { sapiVoice: "Microsoft David Desktop", fallbackSapiVoice: "Microsoft Zira Desktop", rate: 3, label: "Microsoft David Desktop (Puck)" };
+    default: {
+      const defaultVoice =
+        (voiceOverride && !isGeminiNarratorVoice(voiceOverride) ? voiceOverride : undefined) ||
+        envVoice ||
+        "Microsoft Zira Desktop";
+      return { sapiVoice: defaultVoice, fallbackSapiVoice: "Microsoft Zira Desktop", rate: 1, label: defaultVoice };
+    }
+  }
+}
 
 // In-memory model cooldowns so daily quota exhaustion or empty responses fail fast across scenes/jobs.
 const modelCooldownUntil = new Map<string, number>();
@@ -98,10 +130,11 @@ export function getVideoTtsConfig(voiceOverride?: string): TtsConfig {
   }
 
   if (explicitProvider === "system" && canUseWindowsSpeech()) {
+    const sysSpec = resolveSystemFallbackVoice(voiceOverride);
     return {
       provider: "system",
       configured: true,
-      voiceName: nonGeminiVoiceOverride || process.env.VIDEO_TTS_VOICE?.trim() || "Microsoft Zira Desktop",
+      voiceName: sysSpec.label,
       languageCode: "en-US",
     };
   }
@@ -119,17 +152,23 @@ export function getVideoTtsConfig(voiceOverride?: string): TtsConfig {
     // If all Gemini TTS models are in quota cooldown and Windows Speech is available, report fast local fallback
     const allCoolingDown = GEMINI_TTS_MODELS.every((m) => isModelCoolingDown(m));
     if (allCoolingDown && canUseWindowsSpeech()) {
+      const sysSpec = resolveSystemFallbackVoice(voiceOverride);
       return {
         provider: "system",
         configured: true,
-        voiceName: "Microsoft Zira Desktop",
+        voiceName: sysSpec.label,
         languageCode: "en-US",
       };
     }
+    const envGeminiVoice = isGeminiNarratorVoice(process.env.VIDEO_TTS_VOICE?.trim())
+      ? (process.env.VIDEO_TTS_VOICE?.trim() as GeminiNarratorVoice)
+      : undefined;
     return {
       provider: "gemini",
       configured: true,
-      voiceName: voiceOverride || process.env.VIDEO_TTS_VOICE?.trim() || DEFAULT_GEMINI_NARRATOR_VOICE,
+      voiceName: isGeminiNarratorVoice(voiceOverride)
+        ? voiceOverride
+        : envGeminiVoice || DEFAULT_GEMINI_NARRATOR_VOICE,
       languageCode: process.env.VIDEO_TTS_LANGUAGE?.trim() || "en-US",
     };
   }
@@ -144,10 +183,11 @@ export function getVideoTtsConfig(voiceOverride?: string): TtsConfig {
   }
 
   if (canUseWindowsSpeech()) {
+    const sysSpec = resolveSystemFallbackVoice(voiceOverride);
     return {
       provider: "system",
       configured: true,
-      voiceName: nonGeminiVoiceOverride || process.env.VIDEO_TTS_VOICE?.trim() || "Microsoft Zira Desktop",
+      voiceName: sysSpec.label,
       languageCode: "en-US",
     };
   }
@@ -322,7 +362,7 @@ async function synthesizeWithGeminiModel(
               },
             },
           }),
-          signal: AbortSignal.timeout(22_000),
+          signal: AbortSignal.timeout(45_000),
         }
       );
 
@@ -544,7 +584,8 @@ async function synthesizeWithOpenAiTts(text: string, config: TtsConfig): Promise
  * Synthesizes one or more narrations in a single Windows System.Speech CLR invocation (~1s total).
  */
 async function synthesizeBatchWithWindowsSpeech(
-  items: Array<{ index: number; text: string }>
+  items: Array<{ index: number; text: string }>,
+  voiceOverride?: string
 ): Promise<Map<number, SynthesizedAudio>> {
   const out = new Map<number, SynthesizedAudio>();
   if (!canUseWindowsSpeech() || items.length === 0) return out;
@@ -559,7 +600,9 @@ async function synthesizeBatchWithWindowsSpeech(
     outFile: path.join(tempDir, `scene-${item.index}.wav`),
   }));
 
-  const preferredVoice = (process.env.VIDEO_TTS_VOICE || "Microsoft Zira Desktop").replace(/'/g, "''");
+  const voiceSpec = resolveSystemFallbackVoice(voiceOverride);
+  const preferredVoice = voiceSpec.sapiVoice.replace(/'/g, "''");
+  const secondaryVoice = voiceSpec.fallbackSapiVoice.replace(/'/g, "''");
 
   const psScript = `
 $ErrorActionPreference = 'Stop'
@@ -568,10 +611,10 @@ $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $voices = $synth.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }
 if ($voices -contains '${preferredVoice}') {
   $synth.SelectVoice('${preferredVoice}')
-} elseif ($voices -contains 'Microsoft Zira Desktop') {
-  $synth.SelectVoice('Microsoft Zira Desktop')
+} elseif ($voices -contains '${secondaryVoice}') {
+  $synth.SelectVoice('${secondaryVoice}')
 }
-$synth.Rate = 1
+$synth.Rate = ${voiceSpec.rate}
 $synth.Volume = 100
 $jobs = Get-Content -LiteralPath '${manifestPath.replace(/'/g, "''")}' -Raw -Encoding UTF8 | ConvertFrom-Json
 foreach ($job in $jobs) {
@@ -600,6 +643,7 @@ $synth.Dispose()
           extension: "wav",
           durationSeconds: estimateWavDurationSeconds(buffer, job.text),
           provider: "system",
+          voiceName: voiceSpec.label,
         });
       }
     }
@@ -648,11 +692,11 @@ export async function synthesizeBatchSceneNarrations(
 
   if (config.provider === "system") {
     if (canUseWindowsSpeech()) {
-      const localAudio = await synthesizeBatchWithWindowsSpeech(nonEmptyIndices);
+      const localAudio = await synthesizeBatchWithWindowsSpeech(nonEmptyIndices, voiceOverride);
       for (const item of nonEmptyIndices) {
         const audio = localAudio.get(item.index) ?? null;
         results[item.index] = {
-          audio: audio ? { ...audio, model: "sapi", voiceName: config.voiceName } : null,
+          audio: audio ? { ...audio, model: "sapi", voiceName: audio.voiceName || config.voiceName } : null,
           hash: hashes[item.index],
         };
       }
@@ -687,7 +731,7 @@ export async function synthesizeBatchSceneNarrations(
       };
       // Gentle pacing prevents per-minute RPM bursts that trigger voice switching
       if (config.provider === "gemini" && nonEmptyIndices.length > 1) {
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 400));
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -698,16 +742,16 @@ export async function synthesizeBatchSceneNarrations(
   }
 
   // Never mix two different voices/providers in one video:
-  // If any scene failed on the locked cloud voice, synthesize ALL scenes uniformly with Windows Speech.
+  // If any scene failed on the locked cloud voice, synthesize ALL scenes uniformly with Windows Speech using the matching gender/style voice.
   if (!allLockedSucceeded && canUseWindowsSpeech()) {
     try {
-      const localAudio = await synthesizeBatchWithWindowsSpeech(nonEmptyIndices);
-      const uniformFallbackVoice = process.env.VIDEO_TTS_VOICE?.trim() || "Microsoft Zira Desktop";
+      const localAudio = await synthesizeBatchWithWindowsSpeech(nonEmptyIndices, voiceOverride);
+      const uniformFallbackVoice = resolveSystemFallbackVoice(voiceOverride).label;
       for (const item of nonEmptyIndices) {
         const audio = localAudio.get(item.index);
         if (audio) {
           results[item.index] = {
-            audio: { ...audio, model: "sapi", voiceName: uniformFallbackVoice },
+            audio: { ...audio, model: "sapi", voiceName: audio.voiceName || uniformFallbackVoice },
             warning: results[item.index].warning
               ? `${results[item.index].warning} (switched entire video to single fallback voice)`
               : undefined,

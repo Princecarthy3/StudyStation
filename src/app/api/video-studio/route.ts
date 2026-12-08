@@ -24,6 +24,7 @@ import {
   type VideoGenerationRow,
 } from "@/lib/video-studio-server";
 import { isVideoGenerationEnabled } from "@/lib/video-feature";
+import { canDispatchVideoJob } from "@/lib/video-worker-finalization";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -499,6 +500,10 @@ export async function POST(request: Request) {
 
     if (updateError || !queuedRow) {
       throw new Error("Could not save the generated lesson storyboard.");
+    }
+
+    if (!canDispatchVideoJob((queuedRow as VideoGenerationRow).user_id, user.id)) {
+      throw new Error("You are not authorized to dispatch this video job.");
     }
 
     // Dispatch to remote worker webhook or local dev background worker

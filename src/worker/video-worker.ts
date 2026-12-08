@@ -6,6 +6,7 @@ import {
 } from "@/lib/filebase";
 import { createR2StoragePath, deleteR2Object, uploadR2Object } from "@/lib/r2";
 import { getVideoStorageProvider } from "@/lib/video-storage-provider";
+import { claimQueuedVideoJob, finalizeVideoArtifacts, markVideoJobFailed } from "@/lib/video-worker-finalization";
 import "dotenv/config";
 import dotenv from "dotenv";
 import fs from "fs/promises";
@@ -35,7 +36,7 @@ if (existsSync(envLocalPath)) {
 }
 
 const VIDEO_BUCKET = "video-studio";
-const WORKER_ID = `remotion-worker-${os.hostname()}-${process.pid}`;
+const WORKER_ID = process.env.VIDEO_WORKER_ID?.trim() || `remotion-worker-${os.hostname()}-${process.pid}`;
 const POLL_INTERVAL_MS = 1500;
 const MAX_CONCURRENT_JOBS = Math.max(1, Number(process.env.VIDEO_WORKER_CONCURRENCY || "3"));
 const MAX_RELAY_VIDEOS_PER_USER = 3;
@@ -268,41 +269,37 @@ class JobStoreAdapter {
 
   async claimNextJob(specificJobId?: string): Promise<JobRecord | null> {
     if (this.admin) {
-      let query = this.admin
-        .from("video_generations")
-        .select("id, user_id, title, selected_duration, storyboard")
-        .eq("generation_status", "queued")
-        .order("created_at", { ascending: true })
-        .limit(1);
-
-      if (specificJobId) {
-        query = this.admin
+      const claimed = await claimQueuedVideoJob<JobRecord>({
+        findQueued: async () => {
+          let query = this.admin!
           .from("video_generations")
           .select("id, user_id, title, selected_duration, storyboard")
-          .eq("id", specificJobId)
           .eq("generation_status", "queued")
           .limit(1);
-      }
-
-      const { data: candidates, error } = await query;
-      if (error) throw new Error(error.message);
-      const candidate = candidates?.[0];
-      if (!candidate) return null;
-
-      const { data: claimed } = await this.admin
-        .from("video_generations")
-        .update({
-          generation_status: "preparing_scenes",
-          render_progress: 30,
-          worker_id: WORKER_ID,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", candidate.id)
-        .eq("generation_status", "queued")
-        .select("id, user_id, title, selected_duration, storyboard")
-        .maybeSingle();
-
-      return (claimed as JobRecord | null) ?? null;
+          if (specificJobId) query = query.eq("id", specificJobId);
+          else query = query.order("created_at", { ascending: true });
+          const { data, error } = await query.maybeSingle();
+          if (error) throw new Error(error.message);
+          return (data as JobRecord | null) ?? null;
+        },
+        claimIfQueued: async (jobId) => {
+          const { data, error } = await this.admin!
+            .from("video_generations")
+            .update({
+              generation_status: "preparing_scenes",
+              render_progress: 30,
+              worker_id: WORKER_ID,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", jobId)
+            .eq("generation_status", "queued")
+            .select("id, user_id, title, selected_duration, storyboard")
+            .maybeSingle();
+          if (error) throw new Error(error.message);
+          return (data as JobRecord | null) ?? null;
+        },
+      });
+      return claimed;
     }
 
     const res = await callWorkerApi<{ job: JobRecord | null }>({
@@ -605,125 +602,70 @@ class JobStoreAdapter {
       ? deleteR2Object(videoKey)
       : deleteFilebaseObject(videoKey);
 
-    await withRetry(`${objectStorageProvider.toUpperCase()} MP4 upload`, async () => {
-      if (objectStorageProvider === "r2") {
-        await uploadR2Object({
-          key: videoKey,
-          body: createReadStream(params.mp4Path),
-          contentType: "video/mp4",
-        });
-      } else {
-        await new Upload({
-          client: getFilebaseClient(),
-          params: {
-            Bucket: FILEBASE_BUCKET,
-            Key: videoKey,
-            Body: createReadStream(params.mp4Path),
-            ContentType: "video/mp4",
-          },
-          partSize: 16 * 1024 * 1024,
-          queueSize: 2,
-          leavePartsOnError: false,
-        }).done();
-      }
-    });
-
-    let thumbnailPath: string;
-
-    try {
-    if (this.admin) {
-      // Direct Supabase thumbnail upload.
-      const { data: buckets } = await this.admin.storage.listBuckets();
-
-      if (!buckets?.some((b) => b.name === VIDEO_BUCKET || b.id === VIDEO_BUCKET)) {
-        await this.admin.storage.createBucket(VIDEO_BUCKET, {
-          public: false,
-          fileSizeLimit: 350 * 1024 * 1024,
-        });
-      }
-
-      thumbnailPath =
-        `${params.job.user_id}/thumbnails/${params.job.id}.png`;
-
-      await withRetry("Supabase thumbnail upload", async () => {
-        const { error } = await this.admin!
-          .storage
-          .from(VIDEO_BUCKET)
-          .upload(thumbnailPath, thumbBuffer, {
-            contentType: "image/png",
-            upsert: true,
+    let thumbnailPath = `${params.job.user_id}/thumbnails/${params.job.id}.png`;
+    await finalizeVideoArtifacts({
+      uploadVideo: () => withRetry(`${objectStorageProvider.toUpperCase()} MP4 upload`, async () => {
+        if (objectStorageProvider === "r2") {
+          await uploadR2Object({ key: videoKey, body: createReadStream(params.mp4Path), contentType: "video/mp4" });
+        } else {
+          await new Upload({
+            client: getFilebaseClient(),
+            params: { Bucket: FILEBASE_BUCKET, Key: videoKey, Body: createReadStream(params.mp4Path), ContentType: "video/mp4" },
+            partSize: 16 * 1024 * 1024,
+            queueSize: 2,
+            leavePartsOnError: false,
+          }).done();
+        }
+      }),
+      uploadThumbnail: async () => {
+        if (this.admin) {
+          const { data: buckets } = await this.admin.storage.listBuckets();
+          if (!buckets?.some((b) => b.name === VIDEO_BUCKET || b.id === VIDEO_BUCKET)) {
+            await this.admin.storage.createBucket(VIDEO_BUCKET, { public: false, fileSizeLimit: 350 * 1024 * 1024 });
+          }
+          await withRetry("Supabase thumbnail upload", async () => {
+            const { error } = await this.admin!.storage.from(VIDEO_BUCKET).upload(thumbnailPath, thumbBuffer, {
+              contentType: "image/png", upsert: true,
+            });
+            if (error) throw new Error(`Failed uploading thumbnail: ${error.message}`);
           });
-
-        if (error) {
-          throw new Error(`Failed uploading thumbnail: ${error.message}`);
+          return;
         }
-      });
 
-      // Save the private object path and Supabase thumbnail path.
-      const { error: doneErr } = await this.admin
-        .from("video_generations")
-        .update({
-          generation_status: "completed",
-          render_progress: 100,
-          actual_duration_seconds: params.actualDurationSeconds,
-          storyboard: params.cleanStoryboard,
-          audio_manifest: params.audioManifest,
-          video_storage_path: videoStoragePath,
-          thumbnail_storage_path: thumbnailPath,
-          error_message: null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", params.job.id);
-
-      if (doneErr) {
-        await cleanupVideoObject().catch(() => undefined);
-        throw new Error(`Failed completing job: ${doneErr.message}`);
-      }
-    } else {
-      // API relay mode: only the thumbnail is uploaded to Supabase.
-      const urls = await callWorkerApi<{
-        thumbPath: string;
-        thumbUploadUrl: string;
-      }>({
-        action: "upload-urls",
-        jobId: params.job.id,
-      });
-
-      await withRetry("Supabase thumbnail signed URL upload", async () => {
-        const thumbRes = await fetch(urls.thumbUploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": "image/png" },
-          body: thumbBuffer,
+        const urls = await callWorkerApi<{ thumbPath: string; thumbUploadUrl: string }>({ action: "upload-urls", jobId: params.job.id });
+        await withRetry("Supabase thumbnail signed URL upload", async () => {
+          const thumbRes = await fetch(urls.thumbUploadUrl, {
+            method: "PUT", headers: { "Content-Type": "image/png" }, body: thumbBuffer,
+          });
+          if (!thumbRes.ok) throw new Error(`Failed uploading thumbnail (${thumbRes.status})`);
         });
-
-        if (!thumbRes.ok) {
-          throw new Error(
-            `Failed uploading thumbnail (${thumbRes.status})`
-          );
+        thumbnailPath = urls.thumbPath;
+      },
+      markCompleted: async () => {
+        if (this.admin) {
+          const { error } = await this.admin.from("video_generations").update({
+            generation_status: "completed",
+            render_progress: 100,
+            actual_duration_seconds: params.actualDurationSeconds,
+            storyboard: params.cleanStoryboard,
+            audio_manifest: params.audioManifest,
+            video_storage_path: videoStoragePath,
+            thumbnail_storage_path: thumbnailPath,
+            error_message: null,
+            updated_at: new Date().toISOString(),
+          }).eq("id", params.job.id);
+          if (error) throw new Error(`Failed completing job: ${error.message}`);
+          return;
         }
-      });
-
-      thumbnailPath = urls.thumbPath;
-
-      try {
         await callWorkerApi({
-        action: "complete",
-        jobId: params.job.id,
-        actualDurationSeconds: params.actualDurationSeconds,
-        storyboard: params.cleanStoryboard as unknown as Record<string, unknown>,
-        audioManifest: params.audioManifest,
-        videoStoragePath,
-        thumbnailStoragePath: thumbnailPath,
+          action: "complete", jobId: params.job.id,
+          actualDurationSeconds: params.actualDurationSeconds,
+          storyboard: params.cleanStoryboard as unknown as Record<string, unknown>,
+          audioManifest: params.audioManifest, videoStoragePath, thumbnailStoragePath: thumbnailPath,
         });
-      } catch (err) {
-        await cleanupVideoObject().catch(() => undefined);
-        throw err;
-      }
-    }
-    } catch (err) {
-      await cleanupVideoObject().catch(() => undefined);
-      throw err;
-    }
+      },
+      cleanupVideo: cleanupVideoObject,
+    });
 
     console.log(
       `[VideoWorker] Uploaded MP4 to ${objectStorageProvider} and thumbnail to Supabase for job ${params.job.id}.`
@@ -851,7 +793,9 @@ async function processJob(store: JobStoreAdapter, job: JobRecord, concurrentCoun
         if (synth.warning) warnings.push(`Scene ${idx + 1}: ${synth.warning}`);
         if (synth.audio) {
           activeAudioProvider = synth.audio.provider;
-          if (synth.audio.provider === "system") {
+          if (synth.audio.voiceName) {
+            activeAudioVoice = synth.audio.voiceName;
+          } else if (synth.audio.provider === "system") {
             activeAudioVoice = process.env.VIDEO_TTS_VOICE?.trim() || "Microsoft Zira Desktop";
           }
           const filename = `scene-${idx}-${synth.hash}.${synth.audio.extension}`;
@@ -1008,9 +952,8 @@ async function processJob(store: JobStoreAdapter, job: JobRecord, concurrentCoun
     );
     return true;
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = await markVideoJobFailed(err, (errorMessage) => store.markFailed(job.id, errorMessage));
     console.error(`[VideoWorker] Failed job ${job.id}:`, message);
-    await store.markFailed(job.id, message);
     return false;
   } finally {
     if (closeAudioServer) {
@@ -1039,6 +982,7 @@ async function main() {
   const store = new JobStoreAdapter();
 
   if (once || specificJobId) {
+    await store.recoverStaleJobs();
     const job = await store.claimNextJob(specificJobId);
     if (!job) {
       console.log("[VideoWorker] No matching queued jobs found.");

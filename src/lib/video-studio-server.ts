@@ -8,6 +8,7 @@ import type { VideoStoryboard } from "@/lib/video-storyboard";
 import { getVideoStorageProvider, type VideoStorageProvider } from "@/lib/video-storage-provider";
 import { isFilebaseStoragePath } from "@/lib/filebase";
 import { isR2StoragePath } from "@/lib/r2";
+import { dispatchGitHubVideoJob } from "@/lib/github-video-worker-dispatch";
 
 export const VIDEO_BUCKET = "video-studio";
 export const MAX_VIDEO_DOCUMENT_BYTES = 25 * 1024 * 1024;
@@ -219,6 +220,13 @@ export function verifyWorkerSecret(request: Request): boolean {
  * or, in local Node development, spawns a detached local worker run for this job.
  */
 export async function dispatchVideoRenderJob(jobId: string): Promise<void> {
+  if (await dispatchGitHubVideoJob(jobId, {
+    token: process.env.GITHUB_ACTIONS_TOKEN,
+    repository: process.env.GITHUB_REPOSITORY,
+    workflow: process.env.GITHUB_VIDEO_WORKFLOW,
+    ref: process.env.GITHUB_VIDEO_REF,
+  })) return;
+
   const cloudProject = process.env.GOOGLE_CLOUD_PROJECT?.trim();
   const cloudRegion = process.env.CLOUD_RUN_REGION?.trim();
   const cloudJob = process.env.CLOUD_RUN_JOB?.trim();
@@ -275,6 +283,9 @@ export async function dispatchVideoRenderJob(jobId: string): Promise<void> {
     process.env.VIDEO_AUTO_SPAWN_WORKER !== "false";
 
   if (!canSpawnLocally) {
+    if (process.env.VERCEL) {
+      throw new Error("Video worker dispatch is not configured. Set GITHUB_ACTIONS_TOKEN in the server environment.");
+    }
     return;
   }
 

@@ -8,6 +8,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:video-lesson": "tsx --test tests/video-lesson-generator.test.ts",
+    "test:video-worker": "tsx --test tests/video-worker-integration.test.ts",
     "worker:video": "tsx src/worker/video-worker.ts",
     "worker:video:once": "tsx src/worker/video-worker.ts --once",
     "migrate:videos:filebase-to-r2": "tsx scripts/migrate-filebase-to-r2.ts",

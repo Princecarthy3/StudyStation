@@ -118,8 +118,8 @@ export async function POST(request: Request, context: RouteContext) {
   const storyboardRecord = (fullRow.storyboard as Record<string, unknown> | null) ?? null;
   const audioManifest = fullRow.audio_manifest as { voice?: unknown } | null;
   const savedNarratorVoice =
-    (typeof storyboardRecord?.narratorVoice === "string" && storyboardRecord.narratorVoice) ||
-    (typeof audioManifest?.voice === "string" && audioManifest.voice) ||
+    (isGeminiNarratorVoice(storyboardRecord?.narratorVoice) && storyboardRecord.narratorVoice) ||
+    (isGeminiNarratorVoice(audioManifest?.voice) && audioManifest.voice) ||
     DEFAULT_GEMINI_NARRATOR_VOICE;
   const selectedNarratorVoice = isGeminiNarratorVoice(body.narratorVoice)
     ? body.narratorVoice

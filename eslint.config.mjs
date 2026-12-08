@@ -7,6 +7,7 @@ export default defineConfig([
   ...nextCoreWebVitals,
   globalIgnores([
     ".next/**",
+    "**/.dart_tool/**",
     "out/**",
     "build/**",
     "next-env.d.ts",
