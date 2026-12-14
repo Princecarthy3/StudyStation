@@ -148,6 +148,11 @@ export function AiStudyLab({
   const [showQuizResults, setShowQuizResults] = useState(false);
   const [revealedCards, setRevealedCards] = useState<Record<number, boolean>>({});
   const [quizFullscreen, setQuizFullscreen] = useState(false);
+  const [shareLinkUrl, setShareLinkUrl] = useState("");
+  const [shareLinkBusy, setShareLinkBusy] = useState(false);
+  const [shareLinkError, setShareLinkError] = useState("");
+  const [shareLinkCopied, setShareLinkCopied] = useState(false);
+
   const [flashcardsFullscreen, setFlashcardsFullscreen] = useState(false);
   const [documentModalOpen, setDocumentModalOpen] = useState(false);
   const [quizMode, setQuizMode] = useState<"practice" | "test">("practice");
@@ -273,6 +278,37 @@ export function AiStudyLab({
     });
     return () => { active = false; };
   }, []);
+
+  async function shareCurrentQuiz(generationId: string) {
+    setShareLinkBusy(true);
+    setShareLinkError("");
+    setShareLinkCopied(false);
+    try {
+      const res = await fetch("/api/quiz-share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ generationId }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        url?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || !data?.url) {
+        throw new Error(data?.error || "Could not create share link.");
+      }
+      setShareLinkUrl(data.url);
+      try {
+        await navigator.clipboard.writeText(data.url);
+        setShareLinkCopied(true);
+      } catch {
+        // clipboard may be blocked
+      }
+    } catch (err) {
+      setShareLinkError(err instanceof Error ? err.message : "Could not share quiz.");
+    } finally {
+      setShareLinkBusy(false);
+    }
+  }
 
   function selectGeneration(generation: Generation | undefined) {
     setSelectedId(generation?.id ?? "");
@@ -1149,6 +1185,17 @@ export function AiStudyLab({
               )}
               <button
                 type="button"
+                disabled={shareLinkBusy}
+                onClick={() => current?.id && void shareCurrentQuiz(current.id)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#ded7f4] bg-white px-3 text-[10px] font-bold text-[#574f67] hover:bg-[#f6f4fd] disabled:opacity-60"
+                aria-label="Share quiz"
+                title="Share quiz"
+              >
+                {shareLinkBusy ? <LoaderCircle className="size-3.5 animate-spin" /> : <Share2 className="size-3.5" />}
+                <span className="hidden sm:inline">Share</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setQuizFullscreen(false)}
                 className="grid size-9 place-items-center rounded-xl border border-[#e6e2eb] bg-white text-[#5f586d] hover:bg-[#f4f1fb]"
                 aria-label="Exit full screen quiz"
@@ -1157,6 +1204,21 @@ export function AiStudyLab({
               </button>
             </div>
           </div>
+          {(shareLinkUrl || shareLinkError) && (
+            <div className="shrink-0 border-b border-[#ece8f4] bg-[#faf8ff] px-4 py-2 sm:px-6">
+              {shareLinkUrl && (
+                <p className="text-[11px] font-semibold text-[#453f52]">
+                  <span className="font-black text-[#5e47c4]">
+                    {shareLinkCopied ? "Link copied — " : "Share link: "}
+                  </span>
+                  <span className="break-all">{shareLinkUrl}</span>
+                </p>
+              )}
+              {shareLinkError && (
+                <p className="text-[11px] font-semibold text-[#b4413c]">{shareLinkError}</p>
+              )}
+            </div>
+          )}
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-10 sm:py-8">
             <div className="mx-auto w-full max-w-5xl">
               <OutputView
@@ -1499,7 +1561,7 @@ function QuizReadyCard({
           {shareBusy ? (
             <><LoaderCircle className="size-3 animate-spin" /> Creating link…</>
           ) : (
-            <><Share2 className="size-3" /> Share quiz (no login required)</>
+            <><Share2 className="size-3" /> Share quiz</>
           )}
         </button>
 
