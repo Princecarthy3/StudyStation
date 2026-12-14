@@ -18,6 +18,7 @@ import {
   Volume2,
   RotateCcw,
   Save,
+  Share2,
   Sparkles,
   Timer,
   Trash2,
@@ -1341,6 +1342,43 @@ function QuizReadyCard({
   onStartQuiz: () => void;
   onGoToQuizzes?: () => void;
 }) {
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareUrl, setShareUrl] = useState("");
+  const [shareError, setShareError] = useState("");
+  const [shareCopied, setShareCopied] = useState(false);
+
+  async function shareQuiz() {
+    setShareBusy(true);
+    setShareError("");
+    setShareCopied(false);
+    try {
+      const res = await fetch("/api/quiz-share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ generationId: generation.id }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        url?: string;
+        error?: string;
+        setupRequired?: boolean;
+      } | null;
+      if (!res.ok || !data?.url) {
+        throw new Error(data?.error || "Could not create share link.");
+      }
+      setShareUrl(data.url);
+      try {
+        await navigator.clipboard.writeText(data.url);
+        setShareCopied(true);
+      } catch {
+        // clipboard may be blocked; URL still shown
+      }
+    } catch (err) {
+      setShareError(err instanceof Error ? err.message : "Could not share quiz.");
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
   const output = generation.output;
   if (!output || !("questions" in output)) return null;
 
@@ -1451,6 +1489,31 @@ function QuizReadyCard({
             <><Play className="size-3.5 fill-current" /> Start Practice Quiz</>
           )}
         </button>
+
+        <button
+          type="button"
+          disabled={shareBusy}
+          onClick={() => void shareQuiz()}
+          className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[#dcd5f0] bg-white text-[10px] font-extrabold text-[#5d566d] transition hover:bg-[#faf9fd] disabled:opacity-60"
+        >
+          {shareBusy ? (
+            <><LoaderCircle className="size-3 animate-spin" /> Creating link…</>
+          ) : (
+            <><Share2 className="size-3" /> Share quiz (no login required)</>
+          )}
+        </button>
+
+        {shareUrl && (
+          <div className="rounded-xl border border-[#dcd4f5] bg-[#faf8ff] p-2.5">
+            <p className="text-[9px] font-bold text-[#5e47c4]">
+              {shareCopied ? "Link copied — send it to classmates." : "Share this link:"}
+            </p>
+            <p className="mt-1 break-all text-[10px] font-semibold text-[#453f52]">{shareUrl}</p>
+          </div>
+        )}
+        {shareError && (
+          <p className="text-[10px] font-semibold text-[#b4413c]">{shareError}</p>
+        )}
 
         {onGoToQuizzes && (
           <button
