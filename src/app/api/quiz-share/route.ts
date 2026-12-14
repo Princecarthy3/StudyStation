@@ -58,7 +58,7 @@ export async function POST(request: Request) {
 
   const { data: generation, error } = await supabase
     .from("ai_generations")
-    .select("id, owner_id, task, status, output, input_metadata")
+    .select("id, owner_id, task, status, output, input_metadata, course_id, lecture_id")
     .eq("id", generationId)
     .eq("owner_id", user.id)
     .maybeSingle();
@@ -67,7 +67,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Quiz generation not found." }, { status: 404 });
   }
 
-  const meta = (generation.input_metadata ?? {}) as { action?: string; lectureTitle?: string };
+  const meta = (generation.input_metadata ?? {}) as {
+    action?: string;
+    lectureTitle?: string;
+    courseTitle?: string;
+    courseCode?: string;
+  };
   const isQuiz =
     generation.task === "quiz" ||
     meta.action === "quiz" ||
@@ -81,11 +86,29 @@ export async function POST(request: Request) {
     (typeof generation.output.title === "string" && generation.output.title.trim()) ||
     meta.lectureTitle ||
     "Practice Quiz";
+  const topicLabel = (meta.lectureTitle || title).trim();
+  let courseLabel =
+    [meta.courseCode, meta.courseTitle].filter((part) => typeof part === "string" && part.trim()).join(" · ") ||
+    "";
+
+  // Resolve course name from courses table when available
+  if (!courseLabel && generation.course_id) {
+    const { data: course } = await supabase
+      .from("courses")
+      .select("title, code")
+      .eq("id", generation.course_id)
+      .maybeSingle();
+    if (course) {
+      courseLabel = [course.code, course.title].filter((part) => typeof part === "string" && part.trim()).join(" · ");
+    }
+  }
+
+  const questionCount = generation.output.questions.length;
 
   // Reuse an existing active share for the same generation when possible
   const { data: existing } = await supabase
     .from("quiz_share_links")
-    .select("id, token, title, play_count, created_at")
+    .select("id, token, title, play_count, created_at, topic_label, course_label, question_count")
     .eq("owner_id", user.id)
     .eq("generation_id", generationId)
     .eq("is_active", true)
@@ -94,11 +117,25 @@ export async function POST(request: Request) {
     .maybeSingle();
 
   if (existing?.token) {
+    // Best-effort backfill of topic/course for older shares
+    if (!(existing as { topic_label?: string }).topic_label || !(existing as { course_label?: string }).course_label) {
+      void supabase
+        .from("quiz_share_links")
+        .update({
+          topic_label: topicLabel,
+          course_label: courseLabel || null,
+          question_count: questionCount,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", existing.id);
+    }
     const origin = new URL(request.url).origin;
     return NextResponse.json({
       token: existing.token,
       url: `${origin}/q/${existing.token}`,
       title: existing.title,
+      topic: (existing as { topic_label?: string }).topic_label || topicLabel,
+      course: (existing as { course_label?: string }).course_label || courseLabel || null,
       playCount: existing.play_count ?? 0,
       reused: true,
     });
@@ -122,7 +159,7 @@ export async function POST(request: Request) {
       questions: generation.output.questions,
       is_active: true,
     })
-    .select("id, token, title, play_count, created_at")
+    .select("id, token, title, play_count, created_at, topic_label, course_label, question_count")
     .single();
 
   if (insertError || !created) {
@@ -144,6 +181,8 @@ export async function POST(request: Request) {
     token: created.token,
     url: `${origin}/q/${created.token}`,
     title: created.title,
+    topic: created.topic_label || topicLabel,
+    course: created.course_label || courseLabel || null,
     playCount: created.play_count ?? 0,
     reused: false,
   });

@@ -21,7 +21,7 @@ export async function GET(_request: Request, { params }: Params) {
 
   const { data, error } = await admin
     .from("quiz_share_links")
-    .select("id, token, title, questions, is_active, play_count, created_at")
+    .select("id, token, title, questions, is_active, play_count, created_at, topic_label, course_label, question_count")
     .eq("token", token)
     .maybeSingle();
 
@@ -44,7 +44,6 @@ export async function GET(_request: Request, { params }: Params) {
     return NextResponse.json({ error: "This shared quiz has no questions." }, { status: 404 });
   }
 
-  // Increment play count best-effort (open counts as a play intent)
   void admin
     .from("quiz_share_links")
     .update({ play_count: (data.play_count ?? 0) + 1, updated_at: new Date().toISOString() })
@@ -53,7 +52,9 @@ export async function GET(_request: Request, { params }: Params) {
   return NextResponse.json(
     {
       title: data.title,
-      questionCount: questions.length,
+      topic: data.topic_label || data.title,
+      course: data.course_label || null,
+      questionCount: data.question_count || questions.length,
       questions,
       createdAt: data.created_at,
     },

@@ -8,7 +8,6 @@ import {
   LoaderCircle,
   Play,
   RotateCcw,
-  Share2,
   Sparkles,
   Timer,
 } from "lucide-react";
@@ -23,6 +22,8 @@ type QuizQuestion = {
 
 type QuizPayload = {
   title: string;
+  topic?: string | null;
+  course?: string | null;
   questionCount: number;
   questions: QuizQuestion[];
   createdAt?: string;
@@ -53,7 +54,9 @@ export function SharedQuizClient({ token }: { token: string }) {
         if (!cancelled) {
           setQuiz({
             title: data.title || "Practice Quiz",
-            questionCount: data.questions.length,
+            topic: data.topic || data.title || "Practice Quiz",
+            course: data.course || null,
+            questionCount: data.questionCount || data.questions.length,
             questions: data.questions,
             createdAt: data.createdAt,
           });
@@ -148,11 +151,21 @@ export function SharedQuizClient({ token }: { token: string }) {
     return (
       <Shell>
         <div className="mx-auto max-w-xl rounded-[28px] border border-[#e9e5ef] bg-white p-7 shadow-sm sm:p-9">
-          <p className="text-[10px] font-black uppercase tracking-[.16em] text-[#7259e8]">Shared practice quiz</p>
-          <h1 className="mt-2 text-2xl font-black tracking-[-0.6px] text-[#17132d] sm:text-3xl">{quiz.title}</h1>
-          <p className="mt-2 text-sm leading-6 text-[#6f687c]">
-            {quiz.questionCount} questions · No account required · Same practice & timed test modes as StudyStation
-          </p>
+          <div className="mb-4 flex justify-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="StudyStation" className="size-14 rounded-2xl object-contain" />
+          </div>
+          <p className="text-center text-[10px] font-black uppercase tracking-[.16em] text-[#7259e8]">Try out this quiz</p>
+          <h1 className="mt-2 text-center text-2xl font-black tracking-[-0.6px] text-[#17132d] sm:text-3xl">{quiz.title}</h1>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold text-[#6f687c]">
+            {quiz.topic ? (
+              <span className="rounded-full border border-[#e8e3f4] bg-[#faf8ff] px-2.5 py-1">Topic: {quiz.topic}</span>
+            ) : null}
+            {quiz.course ? (
+              <span className="rounded-full border border-[#e8e3f4] bg-[#faf8ff] px-2.5 py-1">Course: {quiz.course}</span>
+            ) : null}
+            <span className="rounded-full border border-[#e8e3f4] bg-[#faf8ff] px-2.5 py-1">{quiz.questionCount} questions</span>
+          </div>
           <div className="mt-7 grid gap-3 sm:grid-cols-2">
             <button
               type="button"
@@ -334,9 +347,8 @@ function Shell({ children, wide }: { children: React.ReactNode; wide?: boolean }
       <header className="border-b border-[#e9e5ef] bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2 text-sm font-black tracking-tight text-[#17132d]">
-            <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-[#7259e8] to-[#8f77ff] text-white">
-              <Share2 className="size-4" />
-            </span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="" className="size-8 rounded-xl object-contain" />
             StudyStation
           </Link>
           <Link href="/auth/register" className="text-xs font-extrabold text-[#7259e8] hover:underline">
