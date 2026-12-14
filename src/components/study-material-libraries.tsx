@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, Clock, Layers3, LoaderCircle, Maximize2, RotateCcw, Share2, Sparkles, X } from "lucide-react";
 import type { FlashcardsOutput, QuizOutput } from "@/lib/study-lab-validation";
 import { cleanFlashcardText } from "@/lib/clean-flashcard";
+import { shareLink } from "@/lib/native-share";
 
 type StudyMaterial = {
   id: string;
@@ -224,16 +225,28 @@ export function GeneratedQuizLibrary() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ generationId }),
       });
-      const data = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+      const data = (await res.json().catch(() => null)) as {
+        url?: string;
+        title?: string;
+        topic?: string;
+        course?: string;
+        error?: string;
+      } | null;
       if (!res.ok || !data?.url) {
         throw new Error(data?.error || "Could not create share link.");
       }
       setShareUrl(data.url);
-      try {
-        await navigator.clipboard.writeText(data.url);
+      const quizTitle = data.title || selected?.title || "Practice Quiz";
+      const detail = [data.topic, data.course].filter(Boolean).join(" · ");
+      const result = await shareLink({
+        url: data.url,
+        title: `Try out this quiz: ${quizTitle}`,
+        text: detail
+          ? `Try out this quiz on StudyStation — ${detail}`
+          : `Try out this quiz on StudyStation: ${quizTitle}`,
+      });
+      if (result === "copied" || result === "shared") {
         setShareCopied(true);
-      } catch {
-        // clipboard may be blocked
       }
     } catch (err) {
       setShareError(err instanceof Error ? err.message : "Could not share quiz.");
@@ -380,7 +393,7 @@ export function GeneratedQuizLibrary() {
                   <div className="mb-2 rounded-xl border border-[#dcd4f5] bg-[#faf8ff] px-3 py-2">
                     {shareUrl && (
                       <p className="text-[10px] font-semibold text-[#453f52]">
-                        <span className="font-black text-[#5e47c4]">{shareCopied ? "Link copied — " : "Share link: "}</span>
+                        <span className="font-black text-[#5e47c4]">{shareCopied ? "Link ready — " : "Share link: "}</span>
                         <span className="break-all">{shareUrl}</span>
                       </p>
                     )}
@@ -484,7 +497,7 @@ export function GeneratedQuizLibrary() {
             <div className="shrink-0 border-b border-[#ece8f4] bg-[#faf8ff] px-4 py-2.5 sm:px-6">
               {shareUrl && (
                 <p className="text-[11px] font-semibold text-[#453f52]">
-                  <span className="font-black text-[#5e47c4]">{shareCopied ? "Link copied — " : "Share link: "}</span>
+                  <span className="font-black text-[#5e47c4]">{shareCopied ? "Link ready — " : "Share link: "}</span>
                   <span className="break-all">{shareUrl}</span>
                 </p>
               )}

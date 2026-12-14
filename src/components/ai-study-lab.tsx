@@ -31,6 +31,7 @@ import { DURATION_TIER_CONFIG, type VideoDurationTier, type VideoSourceType } fr
 import { VIDEO_THEME_LIST, type VideoThemeId } from "@/lib/video-themes";
 import { isVideoGenerationEnabled } from "@/lib/video-feature";
 import { cleanFlashcardText } from "@/lib/clean-flashcard";
+import { shareLink } from "@/lib/native-share";
 import {
   DEFAULT_GEMINI_NARRATOR_VOICE,
   GEMINI_NARRATOR_VOICES,
@@ -291,17 +292,26 @@ export function AiStudyLab({
       });
       const data = (await res.json().catch(() => null)) as {
         url?: string;
+        title?: string;
+        topic?: string;
+        course?: string;
         error?: string;
       } | null;
       if (!res.ok || !data?.url) {
         throw new Error(data?.error || "Could not create share link.");
       }
       setShareLinkUrl(data.url);
-      try {
-        await navigator.clipboard.writeText(data.url);
+      const quizTitle = data.title || "Practice Quiz";
+      const detail = [data.topic, data.course].filter(Boolean).join(" · ");
+      const result = await shareLink({
+        url: data.url,
+        title: `Try out this quiz: ${quizTitle}`,
+        text: detail
+          ? `Try out this quiz on StudyStation — ${detail}`
+          : `Try out this quiz on StudyStation: ${quizTitle}`,
+      });
+      if (result === "copied" || result === "shared") {
         setShareLinkCopied(true);
-      } catch {
-        // clipboard may be blocked
       }
     } catch (err) {
       setShareLinkError(err instanceof Error ? err.message : "Could not share quiz.");
@@ -1209,7 +1219,7 @@ export function AiStudyLab({
               {shareLinkUrl && (
                 <p className="text-[11px] font-semibold text-[#453f52]">
                   <span className="font-black text-[#5e47c4]">
-                    {shareLinkCopied ? "Link copied — " : "Share link: "}
+                    {shareLinkCopied ? "Link ready — " : "Share link: "}
                   </span>
                   <span className="break-all">{shareLinkUrl}</span>
                 </p>
@@ -1421,6 +1431,9 @@ function QuizReadyCard({
       });
       const data = (await res.json().catch(() => null)) as {
         url?: string;
+        title?: string;
+        topic?: string;
+        course?: string;
         error?: string;
         setupRequired?: boolean;
       } | null;
@@ -1428,11 +1441,21 @@ function QuizReadyCard({
         throw new Error(data?.error || "Could not create share link.");
       }
       setShareUrl(data.url);
-      try {
-        await navigator.clipboard.writeText(data.url);
+      const quizTitle =
+        data.title ||
+        (generation.output && "title" in generation.output && typeof generation.output.title === "string"
+          ? generation.output.title
+          : "Practice Quiz");
+      const detail = [data.topic, data.course].filter(Boolean).join(" · ");
+      const result = await shareLink({
+        url: data.url,
+        title: `Try out this quiz: ${data.title || quizTitle}`,
+        text: detail
+          ? `Try out this quiz on StudyStation — ${detail}`
+          : `Try out this quiz on StudyStation: ${data.title || quizTitle}`,
+      });
+      if (result === "copied" || result === "shared") {
         setShareCopied(true);
-      } catch {
-        // clipboard may be blocked; URL still shown
       }
     } catch (err) {
       setShareError(err instanceof Error ? err.message : "Could not share quiz.");
@@ -1568,7 +1591,7 @@ function QuizReadyCard({
         {shareUrl && (
           <div className="rounded-xl border border-[#dcd4f5] bg-[#faf8ff] p-2.5">
             <p className="text-[9px] font-bold text-[#5e47c4]">
-              {shareCopied ? "Link copied — send it to classmates." : "Share this link:"}
+              {shareCopied ? "Link ready — pick an app or copy below." : "Share this link:"}
             </p>
             <p className="mt-1 break-all text-[10px] font-semibold text-[#453f52]">{shareUrl}</p>
           </div>
