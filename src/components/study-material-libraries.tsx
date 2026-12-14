@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, Clock, Layers3, LoaderCircle, Maximize2, RotateCcw, Sparkles, X } from "lucide-react";
+import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, Clock, Layers3, LoaderCircle, Maximize2, RotateCcw, Share2, Sparkles, X } from "lucide-react";
 import type { FlashcardsOutput, QuizOutput } from "@/lib/study-lab-validation";
 import { cleanFlashcardText } from "@/lib/clean-flashcard";
 
@@ -181,6 +181,10 @@ export function GeneratedQuizLibrary() {
   const [timedDurationMinutes, setTimedDurationMinutes] = useState(15);
   const [testTimeLeftSeconds, setTestTimeLeftSeconds] = useState(900);
   const [testTimerRunning, setTestTimerRunning] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareUrl, setShareUrl] = useState("");
+  const [shareError, setShareError] = useState("");
+  const [shareCopied, setShareCopied] = useState(false);
 
   const selected = quizzes.find((quiz) => quiz.id === selectedId) ?? quizzes[0] ?? null;
 
@@ -209,6 +213,35 @@ export function GeneratedQuizLibrary() {
     return () => window.removeEventListener("keydown", onKey);
   }, [quizFullscreen]);
 
+
+  async function shareQuiz(generationId: string) {
+    setShareBusy(true);
+    setShareError("");
+    setShareCopied(false);
+    try {
+      const res = await fetch("/api/quiz-share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ generationId }),
+      });
+      const data = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+      if (!res.ok || !data?.url) {
+        throw new Error(data?.error || "Could not create share link.");
+      }
+      setShareUrl(data.url);
+      try {
+        await navigator.clipboard.writeText(data.url);
+        setShareCopied(true);
+      } catch {
+        // clipboard may be blocked
+      }
+    } catch (err) {
+      setShareError(err instanceof Error ? err.message : "Could not share quiz.");
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
   function selectQuiz(id: string) {
     setSelectedId(id);
     setAnswers({});
@@ -217,6 +250,9 @@ export function GeneratedQuizLibrary() {
     setRequestError("");
     setQuizFullscreen(false);
     setTestTimerRunning(false);
+    setShareUrl("");
+    setShareError("");
+    setShareCopied(false);
   }
 
   async function saveAttempt() {
@@ -319,6 +355,14 @@ export function GeneratedQuizLibrary() {
                     )}
                     <button
                       type="button"
+                      disabled={shareBusy}
+                      onClick={() => selected && void shareQuiz(selected.id)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#e6e2eb] bg-white px-2.5 text-[10px] font-extrabold text-[#534e60] hover:bg-[#faf9fd] disabled:opacity-60"
+                    >
+                      {shareBusy ? <LoaderCircle className="size-3.5 animate-spin" /> : <Share2 className="size-3.5" />} Share
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => {
                         if (quizMode === "test" && !testTimerRunning) {
                           setTestTimeLeftSeconds(timedDurationMinutes * 60);
@@ -332,6 +376,17 @@ export function GeneratedQuizLibrary() {
                     </button>
                   </div>
                 </div>
+                {(shareUrl || shareError) && (
+                  <div className="mb-2 rounded-xl border border-[#dcd4f5] bg-[#faf8ff] px-3 py-2">
+                    {shareUrl && (
+                      <p className="text-[10px] font-semibold text-[#453f52]">
+                        <span className="font-black text-[#5e47c4]">{shareCopied ? "Link copied — " : "Share link: "}</span>
+                        <span className="break-all">{shareUrl}</span>
+                      </p>
+                    )}
+                    {shareError && <p className="text-[10px] font-semibold text-[#b4413c]">{shareError}</p>}
+                  </div>
+                )}
                 {selected.output.questions.map((question, index) => (
                   <fieldset key={`${selected.id}-${index}`} className="rounded-xl border border-[#ebe7f0] p-3">
                     <legend className="px-1 text-[10px] font-extrabold text-[#28233a]">Q{index + 1}. {question.question}</legend>
@@ -409,11 +464,33 @@ export function GeneratedQuizLibrary() {
                 </div>
               )}
 
+              <button
+                type="button"
+                disabled={shareBusy || !selected}
+                onClick={() => selected && void shareQuiz(selected.id)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#ded7f4] bg-white px-3 text-[10px] font-bold text-[#574f67] hover:bg-[#f6f4fd] disabled:opacity-60"
+                aria-label="Share quiz"
+                title="Share quiz"
+              >
+                {shareBusy ? <LoaderCircle className="size-3.5 animate-spin" /> : <Share2 className="size-3.5" />}
+                <span className="hidden sm:inline">Share</span>
+              </button>
               <button type="button" onClick={() => setQuizFullscreen(false)} className="grid size-9 shrink-0 place-items-center rounded-xl border border-[#e6e2eb] bg-white text-[#5f586d] hover:bg-[#f4f1fb]" aria-label="Exit full screen quiz">
                 <X className="size-4" />
               </button>
             </div>
           </div>
+          {(shareUrl || shareError) && (
+            <div className="shrink-0 border-b border-[#ece8f4] bg-[#faf8ff] px-4 py-2.5 sm:px-6">
+              {shareUrl && (
+                <p className="text-[11px] font-semibold text-[#453f52]">
+                  <span className="font-black text-[#5e47c4]">{shareCopied ? "Link copied — " : "Share link: "}</span>
+                  <span className="break-all">{shareUrl}</span>
+                </p>
+              )}
+              {shareError && <p className="text-[11px] font-semibold text-[#b4413c]">{shareError}</p>}
+            </div>
+          )}
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-10 sm:py-8">
             <div className="mx-auto w-full max-w-5xl space-y-5">
               {selected.output.questions.map((question, index) => (
