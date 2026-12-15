@@ -227,14 +227,19 @@ export function SharedQuizClient({ token }: { token: string }) {
           {questions.map((item, index) => {
             const selected = answers[index];
             const isCorrect = selected === item.correctIndex;
-            const showFeedback = showResults || (mode === "practice" && selected !== undefined && showResults);
-            // In practice: allow selecting; show check after user hits "Check answers"
-            const locked = showResults && mode === "test";
+            // Practice: feedback right after choosing. Test: only after submit.
+            const showFeedback = showResults || (mode === "practice" && selected !== undefined);
 
             return (
               <div
                 key={index}
-                className="rounded-2xl border border-[#ebe7f2] bg-white p-5 shadow-sm"
+                className={`rounded-2xl border p-5 shadow-sm ${
+                  showFeedback
+                    ? isCorrect
+                      ? "border-[#a7e8c7] bg-[#f9fdfa]"
+                      : "border-[#f7c2be] bg-[#fffbfb]"
+                    : "border-[#ebe7f2] bg-white"
+                }`}
               >
                 <div className="flex items-start gap-3">
                   <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-[#f0edff] text-xs font-black text-[#7259e8]">
@@ -246,9 +251,10 @@ export function SharedQuizClient({ token }: { token: string }) {
                   {item.choices.map((choice, choiceIndex) => {
                     const isSelected = selected === choiceIndex;
                     let style = "border-[#e7e3ec] bg-white hover:border-[#cfc6f5]";
-                    if (showResults) {
+                    if (showFeedback) {
                       if (choiceIndex === item.correctIndex) style = "border-[#86efac] bg-[#f0fdf4]";
                       else if (isSelected && !isCorrect) style = "border-[#fca5a5] bg-[#fef2f2]";
+                      else style = "border-[#f0ecf5] bg-white opacity-60";
                     } else if (isSelected) {
                       style = "border-[#9a88ec] bg-[#f4f1ff] ring-1 ring-[#d9d1fb]";
                     }
@@ -256,7 +262,7 @@ export function SharedQuizClient({ token }: { token: string }) {
                       <button
                         key={choiceIndex}
                         type="button"
-                        disabled={showResults}
+                        disabled={showResults && mode === "test"}
                         onClick={() => {
                           if (showResults) return;
                           setAnswers((prev) => ({ ...prev, [index]: choiceIndex }));
@@ -272,13 +278,19 @@ export function SharedQuizClient({ token }: { token: string }) {
                     );
                   })}
                 </div>
-                {showResults && (
+                {showFeedback && (
                   <div
                     className={`mt-3 rounded-xl px-3.5 py-3 text-sm ${
                       isCorrect ? "bg-[#f0fdf4] text-[#166534]" : "bg-[#fff7ed] text-[#9a3412]"
                     }`}
                   >
-                    <p className="font-extrabold">{isCorrect ? "Correct" : selected === undefined ? "Not answered" : "Incorrect"}</p>
+                    <p className="font-extrabold">
+                      {isCorrect
+                        ? "Correct"
+                        : selected === undefined
+                          ? "Not answered"
+                          : `Incorrect — correct answer: ${item.choices[item.correctIndex]}`}
+                    </p>
                     <p className="mt-1 leading-relaxed text-[#453f52]">{item.explanation}</p>
                   </div>
                 )}
@@ -296,7 +308,7 @@ export function SharedQuizClient({ token }: { token: string }) {
             >
               <CheckCircle2 className="size-4" />
               {mode === "practice"
-                ? `Check answers (${answeredCount}/${questionCount})`
+                ? `Finish & see score (${answeredCount}/${questionCount})`
                 : `Submit test (${answeredCount}/${questionCount})`}
             </button>
           ) : (

@@ -1097,6 +1097,7 @@ export function AiStudyLab({
                 setRevealedCards={setRevealedCards}
                 quizScore={quizScore}
                 fullscreen
+                quizMode={quizMode}
               />
             </div>
           </div>
@@ -1242,6 +1243,7 @@ export function AiStudyLab({
                 setRevealedCards={setRevealedCards}
                 quizScore={quizScore}
                 fullscreen
+                quizMode={quizMode}
               />
             </div>
           </div>
@@ -1752,7 +1754,7 @@ function DocumentReadyCard({
   );
 }
 
-function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQuizResults, revealedCards, setRevealedCards, quizScore, fullscreen = false }: {
+function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQuizResults, revealedCards, setRevealedCards, quizScore, fullscreen = false, quizMode = "practice" }: {
   generation: Generation;
   answers: Record<number, number>;
   setAnswers: (value: Record<number, number>) => void;
@@ -1762,6 +1764,7 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
   setRevealedCards: (value: Record<number, boolean>) => void;
   quizScore: number;
   fullscreen?: boolean;
+  quizMode?: "practice" | "test";
 }) {
   const [attemptSaving, setAttemptSaving] = useState(false);
   const [attemptMessage, setAttemptMessage] = useState("");
@@ -1866,7 +1869,7 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
             <fieldset
               key={`${index}-${item.question.slice(0, 30)}`}
               className={`rounded-2xl border ${fullscreen ? "p-5 sm:p-6" : "p-4"} transition ${
-                showQuizResults
+                (showQuizResults || (quizMode === "practice" && answers[index] !== undefined))
                   ? isCorrect
                     ? "border-[#a7e8c7] bg-[#f9fdfa]"
                     : "border-[#f7c2be] bg-[#fffbfb]"
@@ -1898,8 +1901,13 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
                   const isChoiceCorrect = choiceIndex === item.correctIndex;
                   const letter = letters[choiceIndex] || String(choiceIndex + 1);
 
+                  // Practice mode: show feedback as soon as an answer is chosen.
+                  // Timed test: only after submit (showQuizResults).
+                  const showFeedback =
+                    showQuizResults || (quizMode === "practice" && answers[index] !== undefined);
+
                   let choiceClass = "border-[#ece8f2] bg-white hover:border-[#cfc6f4] hover:bg-[#faf9fe]";
-                  if (showQuizResults) {
+                  if (showFeedback) {
                     if (isChoiceCorrect) {
                       choiceClass = "border-[#83dcaf] bg-[#eefaf3] text-[#1c6643] font-bold shadow-sm";
                     } else if (isSelected && !isChoiceCorrect) {
@@ -1937,8 +1945,8 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
                 })}
               </div>
 
-              {/* Explanation callout */}
-              {showQuizResults && (
+              {/* Explanation callout — instant in practice mode */}
+              {(showQuizResults || (quizMode === "practice" && answers[index] !== undefined)) && (
                 <div className={`mt-3 rounded-xl border border-[#e8e4f2] bg-[#fcfbfe] ${fullscreen ? "p-4 text-sm leading-relaxed" : "p-3 text-[10px] leading-relaxed"}`}>
                   <div className="flex items-center gap-1.5 font-black">
                     {isCorrect ? (
@@ -1972,7 +1980,9 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
           ) : showQuizResults ? (
             "Save another attempt"
           ) : (
-            `Check answers (${totalAnswered}/${output.questions.length}) & save attempt`
+            quizMode === "practice"
+              ? `Save progress (${totalAnswered}/${output.questions.length})`
+              : `Check answers (${totalAnswered}/${output.questions.length}) & save attempt`
           )}
         </button>
       </div>

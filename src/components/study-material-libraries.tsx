@@ -404,12 +404,29 @@ export function GeneratedQuizLibrary() {
                   <fieldset key={`${selected.id}-${index}`} className="rounded-xl border border-[#ebe7f0] p-3">
                     <legend className="px-1 text-[10px] font-extrabold text-[#28233a]">Q{index + 1}. {question.question}</legend>
                     <div className="mt-2 space-y-1.5">
-                      {question.choices.map((choice, choiceIndex) => <label key={`${choiceIndex}-${choice}`} className={`flex cursor-pointer items-start gap-2 rounded-lg p-2 text-[9px] leading-4 ${answers[index] === choiceIndex ? "bg-[#f3f0ff]" : "hover:bg-[#faf9fc]"}`}>
-                        <input type="radio" name={`generated-quiz-${selected.id}-${index}`} checked={answers[index] === choiceIndex} onChange={() => { setAnswers((previous) => ({ ...previous, [index]: choiceIndex })); setChecked(false); setMessage(""); setRequestError(""); }} className="mt-0.5 accent-[#7259e8]" />
-                        <span>{choice}</span>
-                      </label>)}
+                      {question.choices.map((choice, choiceIndex) => {
+                        const isSelected = answers[index] === choiceIndex;
+                        const showFeedback = checked || (quizMode === "practice" && answers[index] !== undefined);
+                        const isChoiceCorrect = choiceIndex === question.correctIndex;
+                        let cls = isSelected ? "bg-[#f3f0ff]" : "hover:bg-[#faf9fc]";
+                        if (showFeedback) {
+                          if (isChoiceCorrect) cls = "bg-[#e9f7ef] font-bold";
+                          else if (isSelected) cls = "bg-[#fff1ef] line-through";
+                          else cls = "opacity-60";
+                        }
+                        return (
+                          <label key={`${choiceIndex}-${choice}`} className={`flex cursor-pointer items-start gap-2 rounded-lg p-2 text-[9px] leading-4 ${cls}`}>
+                            <input type="radio" name={`generated-quiz-${selected.id}-${index}`} checked={isSelected} onChange={() => { setAnswers((previous) => ({ ...previous, [index]: choiceIndex })); if (quizMode !== "practice") setChecked(false); setMessage(""); setRequestError(""); }} className="mt-0.5 accent-[#7259e8]" />
+                            <span>{choice}</span>
+                          </label>
+                        );
+                      })}
                     </div>
-                    {checked && <p className={`mt-2 rounded-lg p-2 text-[9px] leading-4 ${answers[index] === question.correctIndex ? "bg-[#e9f7ef] text-[#287451]" : "bg-[#fff1ef] text-[#a44e48]"}`}><b>{answers[index] === question.correctIndex ? "Right answer." : `Wrong answer. Correct answer: ${question.choices[question.correctIndex]}.`}</b> {question.explanation}</p>}
+                    {(checked || (quizMode === "practice" && answers[index] !== undefined)) && (
+                      <p className={`mt-2 rounded-lg p-2 text-[9px] leading-4 ${answers[index] === question.correctIndex ? "bg-[#e9f7ef] text-[#287451]" : "bg-[#fff1ef] text-[#a44e48]"}`}>
+                        <b>{answers[index] === question.correctIndex ? "Right answer." : `Wrong answer. Correct answer: ${question.choices[question.correctIndex]}.`}</b> {question.explanation}
+                      </p>
+                    )}
                   </fieldset>
                 ))}
                 {requestError && <p role="alert" className="rounded-lg bg-[#fff1ef] p-2.5 text-[9px] font-semibold text-[#a44e48]">{requestError}</p>}
@@ -510,14 +527,25 @@ export function GeneratedQuizLibrary() {
                 <fieldset key={`fs-${selected.id}-${index}`} className="rounded-2xl border border-[#ebe7f0] p-5 sm:p-6">
                   <legend className="px-1 text-base sm:text-lg font-extrabold leading-relaxed text-[#28233a]">Q{index + 1}. {question.question}</legend>
                   <div className="mt-3 space-y-2.5">
-                    {question.choices.map((choice, choiceIndex) => (
-                      <label key={`fs-${choiceIndex}-${choice}`} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 sm:p-4 text-sm sm:text-[15px] leading-6 transition ${answers[index] === choiceIndex ? "border-[#8e78ea] bg-[#f3f0ff] font-bold" : "border-[#ece8f2] hover:bg-[#faf9fc]"}`}>
-                        <input type="radio" name={`fs-generated-quiz-${selected.id}-${index}`} checked={answers[index] === choiceIndex} onChange={() => { setAnswers((previous) => ({ ...previous, [index]: choiceIndex })); setChecked(false); setMessage(""); setRequestError(""); }} className="mt-1 size-4 shrink-0 accent-[#7259e8]" />
-                        <span>{choice}</span>
-                      </label>
-                    ))}
+                    {question.choices.map((choice, choiceIndex) => {
+                      const isSelected = answers[index] === choiceIndex;
+                      const showFeedback = checked || (quizMode === "practice" && answers[index] !== undefined);
+                      const isChoiceCorrect = choiceIndex === question.correctIndex;
+                      let cls = isSelected ? "border-[#8e78ea] bg-[#f3f0ff] font-bold" : "border-[#ece8f2] hover:bg-[#faf9fc]";
+                      if (showFeedback) {
+                        if (isChoiceCorrect) cls = "border-[#83dcaf] bg-[#eefaf3] font-bold text-[#1c6643]";
+                        else if (isSelected) cls = "border-[#f5b8b5] bg-[#fff2f1] text-[#9c3833] line-through";
+                        else cls = "border-[#f0ecf5] opacity-60";
+                      }
+                      return (
+                        <label key={`fs-${choiceIndex}-${choice}`} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 sm:p-4 text-sm sm:text-[15px] leading-6 transition ${cls}`}>
+                          <input type="radio" name={`fs-generated-quiz-${selected.id}-${index}`} checked={isSelected} onChange={() => { setAnswers((previous) => ({ ...previous, [index]: choiceIndex })); if (quizMode !== "practice") setChecked(false); setMessage(""); setRequestError(""); }} className="mt-1 size-4 shrink-0 accent-[#7259e8]" />
+                          <span>{choice}</span>
+                        </label>
+                      );
+                    })}
                   </div>
-                  {checked && (
+                  {(checked || (quizMode === "practice" && answers[index] !== undefined)) && (
                     <p className={`mt-3 rounded-xl p-3.5 text-sm leading-relaxed ${answers[index] === question.correctIndex ? "bg-[#e9f7ef] text-[#287451]" : "bg-[#fff1ef] text-[#a44e48]"}`}>
                       <b>{answers[index] === question.correctIndex ? "Right answer." : `Wrong answer. Correct answer: ${question.choices[question.correctIndex]}.`}</b> {question.explanation}
                     </p>
