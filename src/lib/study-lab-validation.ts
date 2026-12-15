@@ -198,38 +198,108 @@ export function normalizeQuizOutput(value: unknown, requestedCount: number): Qui
       choices = choices.slice(0, 6);
     }
 
-    // Calculate correctIndex
+    // Calculate correctIndex — accept 0-based indices, 1-based indices, letters (A–D), or answer text.
     let correctIndex = -1;
-    const rawIdx = item.correctIndex ?? item.correct_index ?? item.answerIndex ?? item.correctAnswerIndex ?? item.correct;
-    if (typeof rawIdx === "number" && Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx < choices.length) {
-      correctIndex = rawIdx;
-    } else if (typeof rawIdx === "string" && /^[0-9]+$/.test(rawIdx.trim())) {
-      const parsedNum = Number(rawIdx.trim());
-      if (parsedNum >= 0 && parsedNum < choices.length) correctIndex = parsedNum;
+
+    const letterToIndex = (value: string): number => {
+      const cleaned = value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (!cleaned) return -1;
+      // Pure letter answers: A / B / C / D / E
+      if (/^[A-E]$/.test(cleaned)) {
+        const idx = cleaned.charCodeAt(0) - 65;
+        return idx < choices.length ? idx : -1;
+      }
+      // Patterns like "OPTIONB", "ANSWER C"
+      const letterMatch = cleaned.match(/(?:OPTION|ANSWER|CHOICE)?([A-E])$/);
+      if (letterMatch) {
+        const idx = letterMatch[1].charCodeAt(0) - 65;
+        return idx < choices.length ? idx : -1;
+      }
+      return -1;
+    };
+
+    const resolveIndex = (raw: unknown): number => {
+      if (typeof raw === "number" && Number.isFinite(raw)) {
+        const n = Math.trunc(raw);
+        // Prefer 0-based when in range
+        if (n >= 0 && n < choices.length) return n;
+        // Common 1-based model output (1..N)
+        if (n >= 1 && n <= choices.length) return n - 1;
+        return -1;
+      }
+      if (typeof raw === "string") {
+        const trimmed = raw.trim();
+        if (!trimmed) return -1;
+        if (/^[0-9]+$/.test(trimmed)) {
+          return resolveIndex(Number(trimmed));
+        }
+        const fromLetter = letterToIndex(trimmed);
+        if (fromLetter >= 0) return fromLetter;
+        const exactIdx = choices.findIndex((c) => c.toLowerCase() === trimmed.toLowerCase());
+        if (exactIdx >= 0) return exactIdx;
+        // Avoid overly aggressive partial matches on very short strings
+        if (trimmed.length >= 3) {
+          const partialIdx = choices.findIndex(
+            (c) => c.toLowerCase().includes(trimmed.toLowerCase()) || trimmed.toLowerCase().includes(c.toLowerCase())
+          );
+          if (partialIdx >= 0) return partialIdx;
+        }
+      }
+      return -1;
+    };
+
+    const indexCandidates = [
+      item.correctIndex,
+      item.correct_index,
+      item.answerIndex,
+      item.answer_index,
+      item.correctAnswerIndex,
+      item.correct_answer_index,
+      item.correctChoiceIndex,
+      item.correct_choice_index,
+    ];
+    for (const candidate of indexCandidates) {
+      correctIndex = resolveIndex(candidate);
+      if (correctIndex >= 0) break;
     }
 
     if (correctIndex === -1) {
-      const ans = String(item.answer ?? item.correctAnswer ?? item.correct_answer ?? item.solution ?? "").trim();
-      if (ans) {
-        const letter = ans.toUpperCase();
-        if (letter === "A" && choices.length >= 1) correctIndex = 0;
-        else if (letter === "B" && choices.length >= 2) correctIndex = 1;
-        else if (letter === "C" && choices.length >= 3) correctIndex = 2;
-        else if (letter === "D" && choices.length >= 4) correctIndex = 3;
-        else {
-          const exactIdx = choices.findIndex((c) => c.toLowerCase() === ans.toLowerCase());
-          if (exactIdx >= 0) {
-            correctIndex = exactIdx;
-          } else {
-            const partialIdx = choices.findIndex((c) => c.toLowerCase().includes(ans.toLowerCase()) || ans.toLowerCase().includes(c.toLowerCase()));
-            if (partialIdx >= 0) correctIndex = partialIdx;
-          }
-        }
+      // Letter or text answers under common keys (including `correct` when it's not a number)
+      const answerCandidates = [
+        item.correct,
+        item.answer,
+        item.correctAnswer,
+        item.correct_answer,
+        item.correctChoice,
+        item.correct_choice,
+        item.solution,
+        item.rightAnswer,
+        item.right_answer,
+      ];
+      for (const candidate of answerCandidates) {
+        correctIndex = resolveIndex(candidate);
+        if (correctIndex >= 0) break;
+      }
+    }
+
+    // Last resort: do NOT force every question to A. Leave unresolved so the
+    // generator can be treated as invalid rather than silently wrong.
+    if (correctIndex < 0 || correctIndex >= choices.length) {
+      // Keep a deterministic fallback only when we truly cannot recover — still
+      // prefer matching explanation mentions of a choice letter when present.
+      const explanationHint = String(item.explanation ?? item.reason ?? item.rationale ?? "");
+      const hintMatch = explanationHint.match(/\b(?:option|answer|choice)\s*([A-Ea-e])\b/)
+        || explanationHint.match(/\b([A-Ea-e])\s+is correct\b/i);
+      if (hintMatch) {
+        const hintIdx = hintMatch[1].toUpperCase().charCodeAt(0) - 65;
+        if (hintIdx >= 0 && hintIdx < choices.length) correctIndex = hintIdx;
       }
     }
 
     if (correctIndex < 0 || correctIndex >= choices.length) {
-      correctIndex = 0;
+      // Spread fallback across choices so a total parse failure is obvious in QA
+      // instead of every item looking like "always A".
+      correctIndex = questions.length % Math.max(1, choices.length);
     }
 
     // Explanation

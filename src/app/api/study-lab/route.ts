@@ -41,7 +41,7 @@ function createPrompt(action: StudyLabAction, sourceTitle: string, sourceText: s
     explain: '{"title":"...","answer":"...","keyPoints":["..."]}',
     ask: '{"title":"...","answer":"...","keyPoints":["..."]}',
     flashcards: '{"cards":[{"front":"...","back":"..."}]}',
-    quiz: '{"title":"...","questions":[{"question":"...","type":"multiple_choice","choices":["...","...","...","..."],"correctIndex":0,"explanation":"..."}]}',
+    quiz: '{"title":"...","questions":[{"question":"...","type":"multiple_choice","choices":["...","...","...","..."],"correctIndex":2,"explanation":"..."}]}',
     simplify: '{"title":"...","answer":"...","keyPoints":["..."]}',
   };
   const taskInstructions: Record<StudyLabAction, string> = {
@@ -97,6 +97,9 @@ RULES:
 - Return the full set of ${request.count} questions in one JSON object.
 - Ground every question and explanation in the lecture content.
 - Include a clear, informative explanation for why the correct answer is right and why the distractors are wrong.
+- correctIndex is 0-based (0 = first choice, 1 = second, 2 = third, 3 = fourth). Never use 1-based numbering.
+- CRITICAL: Spread correct answers across A/B/C/D. Do NOT make every correctIndex 0. Roughly balance so each option is correct on a similar number of questions.
+- Place the true answer at the correctIndex position in choices; never put the real answer only in A unless that question's correctIndex is genuinely 0.
 - Do not stop early or truncate the questions.`;
     })(),
     simplify: "Rewrite the requested material in simpler language without changing its meaning. Use your subject knowledge to clarify terminology, but do not add unsupported course-specific claims.",
@@ -395,7 +398,7 @@ export async function POST(request: Request) {
       const repairPrompt = [
         "Return only valid JSON for a practice quiz. No markdown.",
         `Create exactly ${repairCount} practice questions in format "${questionType}" at ${difficulty} difficulty from this source.`,
-        'Schema: {"title":"...","questions":[{"question":"...","type":"multiple_choice","choices":["...","..."],"correctIndex":0,"explanation":"..."}]}',
+        'Schema: {"title":"...","questions":[{"question":"...","type":"multiple_choice","choices":["...","...","...","..."],"correctIndex":1,"explanation":"..."}]}',
         `SOURCE TITLE: ${lecture.title}`,
         `SOURCE MATERIAL:\n${sourceText.slice(0, 15000)}`,
       ].join("\n\n");
