@@ -4,6 +4,11 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+  if (pathname === "/index" || pathname === "/index/" || pathname === "/index.html") {
+    const redirectUrl = request.nextUrl.clone();
+    redirectUrl.pathname = "/";
+    return NextResponse.redirect(redirectUrl, 308);
+  }
   if (pathname === "/admin/login" || pathname.startsWith("/admin/login/")) {
     return new NextResponse("Not Found", { status: 404 });
   }

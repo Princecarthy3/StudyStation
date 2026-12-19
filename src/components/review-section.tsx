@@ -234,7 +234,7 @@ export function ReviewComposer({ className = "" }: { className?: string }) {
       {message && (
         <p role={error ? "alert" : "status"} className={`mt-4 rounded-xl px-3 py-2.5 text-xs leading-5 ${error ? "bg-[#fff1ef] text-[#a44e48]" : "bg-[#e8f7ef] text-[#2f946f]"}`}>
           {message}
-          {error && message.startsWith("Sign in") && <>{" "}<Link className="font-extrabold underline" href="/auth/login">Sign in</Link></>}
+          {error && message.startsWith("Sign in") && <>{" "}<Link rel="nofollow" className="font-extrabold underline" href="/auth/login">Sign in</Link></>}
         </p>
       )}
     </form>

@@ -56,7 +56,7 @@ export function SiteHeader() {
             <Link href="/download" className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#ded9ee]/80 bg-white/50 px-3.5 text-[13px] font-bold text-[#514a66] transition hover:border-[#7259e8] hover:text-[#7259e8]">
               <AndroidIcon className="size-3.5" /> Android
             </Link>
-            <Link href="/auth/login" className="inline-flex h-10 items-center rounded-xl bg-[#17132d] px-5 text-[13px] font-bold text-white shadow-[0_8px_24px_rgba(23,19,45,.16)] transition hover:-translate-y-0.5 hover:bg-[#2b244b]">
+            <Link href="/auth/login" rel="nofollow" className="inline-flex h-10 items-center rounded-xl bg-[#17132d] px-5 text-[13px] font-bold text-white shadow-[0_8px_24px_rgba(23,19,45,.16)] transition hover:-translate-y-0.5 hover:bg-[#2b244b]">
               Sign in
             </Link>
           </div>
@@ -78,7 +78,7 @@ export function SiteHeader() {
               <button onClick={openInstallInstructions} className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl border border-[#ded9ee] px-4 py-3 font-bold" type="button"><Download className="size-4" /> Install Web App</button>
               <a href={MICROSOFT_STORE_URL} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-[#0078d4] px-4 py-3 font-bold text-white"><WindowsIcon className="size-4" /> Get on Windows</a>
               <a href="/download" className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-[#7259e8] px-4 py-3 font-bold text-white"><AndroidIcon className="size-4" /> Download Android</a>
-              <Link href="/auth/login" className="mt-1 rounded-xl bg-[#17132d] px-4 py-3 text-center font-bold text-white">Sign in</Link>
+              <Link href="/auth/login" rel="nofollow" className="mt-1 rounded-xl bg-[#17132d] px-4 py-3 text-center font-bold text-white">Sign in</Link>
             </nav>
           </div>
         )}

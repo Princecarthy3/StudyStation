@@ -164,7 +164,7 @@ export default async function ReviewsPage() {
             <Link href="/features" className="rounded-full bg-[#f3f0ff] px-4 py-2 hover:bg-[#ebe6ff]">Features</Link>
             <Link href="/faq" className="rounded-full bg-[#f3f0ff] px-4 py-2 hover:bg-[#ebe6ff]">FAQ</Link>
             <Link href="/about" className="rounded-full bg-[#f3f0ff] px-4 py-2 hover:bg-[#ebe6ff]">About</Link>
-            <Link href="/auth/register" className="rounded-full bg-[#7259e8] px-4 py-2 text-white hover:bg-[#6048d5]">Start free</Link>
+            <Link href="/auth/register" rel="nofollow" className="rounded-full bg-[#7259e8] px-4 py-2 text-white hover:bg-[#6048d5]">Start free</Link>
           </nav>
         </div>
       </section>

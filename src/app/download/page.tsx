@@ -16,14 +16,15 @@ import { AndroidIcon } from "@/components/android-icon";
 import { footerLinkGroups } from "@/components/info-page";
 
 export const metadata: Metadata = {
-  title: "Download StudyStation for Android | StudyStation",
+  title: "Download StudyStation for Android",
   description:
     "Download StudyStation for Android. Capture lectures, generate AI-powered notes, summarize learning materials and organize your university studies.",
+  robots: { index: true, follow: true },
   alternates: {
     canonical: "/download",
   },
   openGraph: {
-    title: "Download StudyStation for Android",
+    title: "Download StudyStation for Android · StudyStation",
     description:
       "Install StudyStation on your Android device. Capture lectures, generate notes, and study smarter anywhere.",
     url: "/download",
@@ -136,6 +137,7 @@ export default function DownloadPage() {
             </Link>
             <Link
               href="/auth/register"
+              rel="nofollow"
               className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#17132d] px-4 text-[13px] font-extrabold text-white"
             >
               Create free account <ArrowRight className="size-4" />

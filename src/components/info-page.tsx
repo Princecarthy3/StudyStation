@@ -194,7 +194,7 @@ export function InfoPage({
             <p className="text-[10px] font-black uppercase tracking-[.16em] text-[#d8ceff]">Make your next study session count</p>
             <h2 className="mt-2 text-xl font-black tracking-[-.5px] sm:text-2xl">Your study space is ready when you are.</h2>
           </div>
-          <Link href="/auth/register" className="group relative mt-5 inline-flex h-11 items-center justify-center gap-2 rounded-full bg-white px-5 text-xs font-extrabold text-[#5039b6] shadow-lg transition duration-300 hover:-translate-y-1 hover:shadow-xl sm:mt-0">
+          <Link href="/auth/register" rel="nofollow" className="group relative mt-5 inline-flex h-11 items-center justify-center gap-2 rounded-full bg-white px-5 text-xs font-extrabold text-[#5039b6] shadow-lg transition duration-300 hover:-translate-y-1 hover:shadow-xl sm:mt-0">
             Get started free
             <ArrowUpRight className="size-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
           </Link>
