@@ -36,6 +36,7 @@ const GEMINI_TTS_MODELS = [
   "gemini-3.8-flash-lite-tts",
   "gemini-3.8-flash-tts",
   "gemini-2.5-flash-preview-tts",
+  "gemini-3.1-flash-tts-preview",
 ];
 
 type SystemFallbackVoiceSpec = {
@@ -321,6 +322,54 @@ export function estimateMp3DurationSeconds(buffer: Buffer, textFallback: string)
   return Math.max(4, Math.round((words / 145) * 60 * 10) / 10);
 }
 
+type GeminiErrorDetails = {
+  code?: number;
+  message?: string;
+  details?: Array<{
+    "@type"?: string;
+    retryDelay?: string;
+    violations?: Array<{
+      quotaId?: string;
+      quotaMetric?: string;
+      quotaValue?: string;
+    }>;
+  }>;
+};
+
+function parseGeminiRetryDelayMs(errorObj: GeminiErrorDetails | undefined, message: string): number | null {
+  for (const detail of errorObj?.details ?? []) {
+    if (typeof detail.retryDelay === "string") {
+      const m = /^(\d+(?:\.\d+)?)s$/i.exec(detail.retryDelay.trim());
+      if (m) return Math.round(Number.parseFloat(m[1]) * 1000);
+    }
+  }
+  const msgMatch = /Please retry in\s+(?:(\d+)h)?(?:(\d+)m)?(\d+(?:\.\d+)?)s/i.exec(message);
+  if (msgMatch) {
+    const hours = Number(msgMatch[1] || 0);
+    const mins = Number(msgMatch[2] || 0);
+    const secs = Number(msgMatch[3] || 0);
+    return Math.round(((hours * 3600) + (mins * 60) + secs) * 1000);
+  }
+  return null;
+}
+
+function isDailyQuotaExhaustion(errorObj: GeminiErrorDetails | undefined, message: string, retryDelayMs: number | null): boolean {
+  const quotaIds = (errorObj?.details ?? [])
+    .flatMap((d) => d.violations ?? [])
+    .map((v) => v.quotaId || "")
+    .join(" ");
+  if (/PerDay/i.test(quotaIds) || /per day|limit:\s*0/i.test(message)) {
+    return true;
+  }
+  if (/PerMinute/i.test(quotaIds) || /per minute/i.test(message)) {
+    return false;
+  }
+  if (retryDelayMs !== null && retryDelayMs > 180_000) {
+    return true;
+  }
+  return false;
+}
+
 async function synthesizeWithGeminiModel(
   text: string,
   model: string,
@@ -331,7 +380,7 @@ async function synthesizeWithGeminiModel(
     throw new Error("GEMINI_API_KEY is not configured.");
   }
 
-  const maxAttempts = 3;
+  const maxAttempts = 4;
   let lastError = "Unknown Gemini TTS error";
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -374,17 +423,19 @@ async function synthesizeWithGeminiModel(
             }>;
           };
         }>;
-        error?: { message?: string };
+        error?: GeminiErrorDetails;
       } | null;
 
       if (!response.ok) {
         const msg = data?.error?.message ?? `HTTP ${response.status}`;
         lastError = `${model}: ${msg}`;
-        if (
-          response.status === 429 &&
-          /free_tier_requests|limit:\s*0|per day/i.test(msg)
-        ) {
-          markModelCooldown(model, 2 * 60 * 60 * 1000);
+        const retryDelayMs = parseGeminiRetryDelayMs(data?.error, msg);
+
+        if (response.status === 429 && isDailyQuotaExhaustion(data?.error, msg, retryDelayMs)) {
+          const cooldownMs = retryDelayMs
+            ? Math.min(4 * 60 * 60 * 1000, Math.max(30 * 60 * 1000, retryDelayMs))
+            : 2 * 60 * 60 * 1000;
+          markModelCooldown(model, cooldownMs);
           break;
         }
         if (response.status === 404 || response.status === 400) {
@@ -393,10 +444,15 @@ async function synthesizeWithGeminiModel(
         }
         if (response.status === 429 || response.status >= 500) {
           if (attempt < maxAttempts - 1) {
-            await new Promise((r) => setTimeout(r, 1400 * (attempt + 1)));
+            // Respect Gemini's per-minute retryDelay (e.g. ~50s on 3 RPM free tier) so we keep the selected Gemini voice.
+            const waitMs =
+              response.status === 429 && retryDelayMs !== null
+                ? Math.min(75_000, Math.max(2_000, retryDelayMs + 1_500))
+                : 1_500 * (attempt + 1);
+            await new Promise((r) => setTimeout(r, waitMs));
             continue;
           }
-          markModelCooldown(model, 2 * 60 * 1000);
+          markModelCooldown(model, 90 * 1000);
         }
         break;
       }
@@ -708,7 +764,8 @@ export async function synthesizeBatchSceneNarrations(
   let allLockedSucceeded = true;
   const lockedVoice = config.voiceName || DEFAULT_GEMINI_NARRATOR_VOICE;
 
-  for (const item of nonEmptyIndices) {
+  for (let i = 0; i < nonEmptyIndices.length; i++) {
+    const item = nonEmptyIndices[i];
     try {
       let audio: SynthesizedAudio;
       if (config.provider === "google") {
@@ -716,9 +773,20 @@ export async function synthesizeBatchSceneNarrations(
       } else if (config.provider === "openai") {
         audio = await synthesizeWithOpenAiTts(item.text, config);
       } else if (lockedGeminiModel) {
-        audio = await synthesizeWithGeminiModel(item.text, lockedGeminiModel, lockedVoice);
+        try {
+          audio = await synthesizeWithGeminiModel(item.text, lockedGeminiModel, lockedVoice);
+        } catch (lockedErr) {
+          // If the currently locked Gemini model hit daily quota or temporary unavailability mid-video,
+          // seamlessly transition to the next available Gemini TTS model using the exact same chosen voice.
+          audio = await synthesizeWithGeminiTts(item.text, { ...config, voiceName: lockedVoice });
+          lockedGeminiModel = audio.model ?? lockedGeminiModel;
+          const prevWarning = lockedErr instanceof Error ? lockedErr.message : String(lockedErr);
+          console.warn(
+            `[VideoTTS] Switched Gemini TTS model to ${lockedGeminiModel} for "${lockedVoice}" (${prevWarning}).`
+          );
+        }
       } else {
-        audio = await synthesizeWithGeminiTts(item.text, config);
+        audio = await synthesizeWithGeminiTts(item.text, { ...config, voiceName: lockedVoice });
         lockedGeminiModel = audio.model ?? GEMINI_TTS_MODELS[0];
       }
       results[item.index] = {
