@@ -209,10 +209,52 @@ async function ensureRenderingEnvironment(): Promise<{
   }
 }
 
+function inspectSupabaseKeyRole(key: string): { role?: string; ref?: string } {
+  const parts = key.split(".");
+  if (parts.length !== 3) return {};
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
+      role?: unknown;
+      ref?: unknown;
+    };
+    return {
+      role: typeof payload.role === "string" ? payload.role : undefined,
+      ref: typeof payload.ref === "string" ? payload.ref : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 function getDirectSupabaseAdmin(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!url || !key) return null;
+
+  if (key.startsWith("sb_publishable_")) {
+    throw new Error(
+      "SUPABASE_SERVICE_ROLE_KEY is set to a publishable (client) key. Update it to the Supabase service_role or sb_secret_ key."
+    );
+  }
+  const { role, ref } = inspectSupabaseKeyRole(key);
+  if (role && role !== "service_role") {
+    throw new Error(
+      `SUPABASE_SERVICE_ROLE_KEY has JWT role "${role}" instead of "service_role". Update the Actions secret with the Supabase service_role key.`
+    );
+  }
+  try {
+    const hostRef = new URL(url).hostname.split(".")[0];
+    if (ref && hostRef && ref !== hostRef && new URL(url).hostname.endsWith(".supabase.co")) {
+      throw new Error(
+        `SUPABASE_SERVICE_ROLE_KEY belongs to Supabase project "${ref}", but SUPABASE_URL points to "${hostRef}".`
+      );
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("SUPABASE_SERVICE_ROLE_KEY belongs")) {
+      throw err;
+    }
+  }
+
   return createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
   });

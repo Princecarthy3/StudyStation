@@ -62,11 +62,19 @@ jobs:
             echo "Set either Actions secret R2_ACCOUNT_ID or R2_ENDPOINT" >&2
             exit 2
           fi
+          CLEAN_SUPABASE_URL="$(printf '%s' "$SUPABASE_URL" | tr -d '\r\n' | xargs)"
+          CLEAN_SUPABASE_URL="${CLEAN_SUPABASE_URL%/}"
+          CLEAN_SUPABASE_KEY="$(printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | tr -d '\r\n' | xargs)"
+          if [[ "$CLEAN_SUPABASE_KEY" == sb_publishable_* ]]; then
+            echo "Actions secret SUPABASE_SERVICE_ROLE_KEY is a publishable key; set it to the Supabase service_role or sb_secret_ key." >&2
+            exit 2
+          fi
           args=(--once)
           if [ -n "$VIDEO_JOB_ID" ]; then args+=("--job=$VIDEO_JOB_ID"); fi
           docker run --rm \
-            --env NEXT_PUBLIC_SUPABASE_URL="$SUPABASE_URL" \
-            --env SUPABASE_SERVICE_ROLE_KEY --env VIDEO_WORKER_SECRET \
+            --env NEXT_PUBLIC_SUPABASE_URL="$CLEAN_SUPABASE_URL" \
+            --env SUPABASE_SERVICE_ROLE_KEY="$CLEAN_SUPABASE_KEY" \
+            --env VIDEO_WORKER_SECRET \
             --env VIDEO_WORKER_ID \
             --env R2_ACCOUNT_ID --env R2_ACCESS_KEY_ID --env R2_SECRET_ACCESS_KEY \
             --env R2_BUCKET_NAME --env R2_ENDPOINT --env R2_REGION \
@@ -86,11 +94,23 @@ jobs:
             echo "Cannot finalize interrupted worker status because required Supabase secrets are missing" >&2
             exit 0
           fi
-          curl --fail --silent --show-error --output /dev/null \
+          CLEAN_SUPABASE_URL="$(printf '%s' "$SUPABASE_URL" | tr -d '\r\n' | xargs)"
+          CLEAN_SUPABASE_URL="${CLEAN_SUPABASE_URL%/}"
+          CLEAN_SUPABASE_KEY="$(printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | tr -d '\r\n' | xargs)"
+          curl_headers=(
+            --header "apikey: $CLEAN_SUPABASE_KEY"
+            --header "Content-Type: application/json"
+            --header "Prefer: return=minimal"
+          )
+          if [[ "$CLEAN_SUPABASE_KEY" != sb_* ]]; then
+            curl_headers+=(--header "Authorization: Bearer $CLEAN_SUPABASE_KEY")
+          fi
+          http_code=$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" \
             --request PATCH \
-            --url "$SUPABASE_URL/rest/v1/video_generations?worker_id=eq.$VIDEO_WORKER_ID&generation_status=in.%28preparing_scenes%2Cgenerating_narration%2Crendering%2Csaving%29" \
-            --header "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-            --header "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-            --header "Content-Type: application/json" \
-            --header "Prefer: return=minimal" \
-            --data '{"generation_status":"failed","error_message":"GitHub Actions render was interrupted or exceeded its step timeout."}'
+            --url "$CLEAN_SUPABASE_URL/rest/v1/video_generations?worker_id=eq.$VIDEO_WORKER_ID&generation_status=in.%28preparing_scenes%2Cgenerating_narration%2Crendering%2Csaving%29" \
+            "${curl_headers[@]}" \
+            --data '{"generation_status":"failed","error_message":"GitHub Actions render was interrupted or exceeded its step timeout."}')
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            echo "Supabase interrupted-job cleanup returned HTTP $http_code. Verify GitHub Actions secrets SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY." >&2
+            exit 1
+          fi
