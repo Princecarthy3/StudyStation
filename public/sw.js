@@ -1,4 +1,4 @@
-const CACHE_NAME = "studystation-public-v5";
+const CACHE_NAME = "studystation-public-v6";
 const STATIC_ASSETS = [
   "/offline.html",
   "/logo.png",
@@ -15,10 +15,7 @@ function isPublicStaticAsset(request) {
   if (!isSameOrigin(request)) return false;
 
   const url = new URL(request.url);
-  return (
-    url.pathname.startsWith("/_next/static/") ||
-    STATIC_ASSETS.includes(url.pathname)
-  );
+  return STATIC_ASSETS.includes(url.pathname);
 }
 
 self.addEventListener("install", (event) => {
