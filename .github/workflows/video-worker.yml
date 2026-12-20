@@ -65,6 +65,11 @@ jobs:
           CLEAN_SUPABASE_URL="$(printf '%s' "$SUPABASE_URL" | tr -d '\r\n' | xargs)"
           CLEAN_SUPABASE_URL="${CLEAN_SUPABASE_URL%/}"
           CLEAN_SUPABASE_KEY="$(printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | tr -d '\r\n' | xargs)"
+          SUPABASE_KEY_ROLE="$(SUPABASE_KEY="$CLEAN_SUPABASE_KEY" node -e 'try { const payload = JSON.parse(Buffer.from(process.env.SUPABASE_KEY.split(".")[1], "base64url").toString("utf8")); process.stdout.write(typeof payload.role === "string" ? payload.role : "") } catch {}')"
+          if [ -n "$SUPABASE_KEY_ROLE" ] && [ "$SUPABASE_KEY_ROLE" != "service_role" ]; then
+            echo "Actions secret SUPABASE_SERVICE_ROLE_KEY has JWT role \"$SUPABASE_KEY_ROLE\"; set it to the project's service_role or sb_secret_ key." >&2
+            exit 2
+          fi
           if [[ "$CLEAN_SUPABASE_KEY" == sb_publishable_* ]]; then
             echo "Actions secret SUPABASE_SERVICE_ROLE_KEY is a publishable key; set it to the Supabase service_role or sb_secret_ key." >&2
             exit 2
@@ -97,6 +102,11 @@ jobs:
           CLEAN_SUPABASE_URL="$(printf '%s' "$SUPABASE_URL" | tr -d '\r\n' | xargs)"
           CLEAN_SUPABASE_URL="${CLEAN_SUPABASE_URL%/}"
           CLEAN_SUPABASE_KEY="$(printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | tr -d '\r\n' | xargs)"
+          SUPABASE_KEY_ROLE="$(SUPABASE_KEY="$CLEAN_SUPABASE_KEY" node -e 'try { const payload = JSON.parse(Buffer.from(process.env.SUPABASE_KEY.split(".")[1], "base64url").toString("utf8")); process.stdout.write(typeof payload.role === "string" ? payload.role : "") } catch {}')"
+          if [ -n "$SUPABASE_KEY_ROLE" ] && [ "$SUPABASE_KEY_ROLE" != "service_role" ]; then
+            echo "Skipping interrupted-job cleanup because SUPABASE_SERVICE_ROLE_KEY has JWT role \"$SUPABASE_KEY_ROLE\"; replace it with the project's service_role or sb_secret_ key." >&2
+            exit 0
+          fi
           curl_headers=(
             --header "apikey: $CLEAN_SUPABASE_KEY"
             --header "Content-Type: application/json"

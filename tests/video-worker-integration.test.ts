@@ -122,6 +122,8 @@ test("workflow restricts checkout permissions, validates input, and does not ech
   assert.match(workflow, /Dockerfile\.video-worker/);
   assert.match(workflow, /VIDEO_JOB_ID[\s\S]*UUID/);
   assert.match(workflow, /video-worker-\$\{\{ inputs\.job_id/);
+  assert.match(workflow, /SUPABASE_KEY_ROLE[\s\S]*service_role/);
+  assert.match(workflow, /Skipping interrupted-job cleanup/);
   assert.doesNotMatch(workflow, /echo\s+\$\{?(SUPABASE|R2|GEMINI|OPENROUTER|DEEPSEEK|VIDEO_WORKER)/i);
 });
 
