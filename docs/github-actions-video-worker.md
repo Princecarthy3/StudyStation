@@ -23,7 +23,7 @@ The existing video creation route authenticates the StudyStation user, writes th
 In `Princecarthy3/StudyStation`, open **Settings → Secrets and variables → Actions → New repository secret** and add:
 
 - `SUPABASE_URL` (the project URL; mapped to `NEXT_PUBLIC_SUPABASE_URL` inside the worker container)
-- `SUPABASE_SERVICE_ROLE_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY` (the matching project's `service_role` JWT or `sb_secret_` key; an `anon`/publishable key cannot claim or update video jobs)
 - `VIDEO_WORKER_SECRET` (a long random value; retained for compatibility with the worker API)
 - `R2_ACCOUNT_ID`
 - `R2_ACCESS_KEY_ID`
@@ -36,6 +36,8 @@ In `Princecarthy3/StudyStation`, open **Settings → Secrets and variables → A
 - `DEEPSEEK_API_KEY`
 
 The worker uses the configured AI provider integrations and narrator voice selection already stored in the job. At least one provider key needed by the existing lesson/TTS pipeline must be configured. Optional model/provider settings can be added as repository secrets and explicitly mapped into the workflow if required. Filebase keys are not needed to render new R2 videos; Filebase playback remains an app-side concern. Secrets are injected as container environment variables and are never workflow inputs or echoed to logs. The workflow fails early if required Supabase or R2 credentials are absent.
+
+If a render reports that `SUPABASE_SERVICE_ROLE_KEY` has JWT role `anon`, replace that repository secret with the project's service-role key. The workflow validates JWT roles before starting the container; its interrupted-job finalizer skips calls using an invalid non-service key because that key cannot update Supabase.
 
 For local development, keep credentials in the ignored `.env.local`. To exercise the worker locally, use `npm run worker:video:once -- --job=<queued-job-uuid>` with the same provider/storage environment; this does not dispatch GitHub Actions. The web app dispatches GitHub only when `GITHUB_ACTIONS_TOKEN` is configured.
 
