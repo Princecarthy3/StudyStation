@@ -300,7 +300,8 @@ export function AppTour({
     const sidebarRight = sidebarBounds?.right ?? (vw >= 1024 ? 252 : 0);
     const spaceRightOfSidebar = vw - sidebarRight - 24;
 
-    if (targetRect && sidebarRight > 40 && spaceRightOfSidebar >= 250) {
+    // On phones the open drawer leaves little room beside it — prefer centered overlay card.
+    if (targetRect && sidebarRight > 40 && spaceRightOfSidebar >= 280 && vw >= 640) {
       const cardWidth = Math.min(370, spaceRightOfSidebar - 16);
       const left = Math.round(sidebarRight + 20);
       const bottomSafeMargin = vw < 1024 ? 88 : 20;
@@ -427,7 +428,7 @@ export function AppTour({
         </h2>
         <p className="app-tour-body mt-2 text-[13px] leading-6">{step?.body}</p>
 
-        <div className="mt-5 flex items-center justify-between gap-3">
+        <div className="mt-5 flex flex-col gap-3">
           <div className="flex items-center gap-1.5">
             {TOUR_STEPS.map((item, index) => (
               <span
@@ -446,17 +447,18 @@ export function AppTour({
             <button
               type="button"
               onClick={goBack}
-              className="app-tour-back inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-extrabold transition"
+              className="app-tour-back inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-extrabold transition"
             >
-              <ArrowLeft className="size-3.5" /> Back
+              <ArrowLeft className="size-3.5 shrink-0" />
+              <span>Back</span>
             </button>
             <button
               type="button"
               onClick={goNext}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#7259e8] px-3.5 text-xs font-extrabold text-white shadow-[0_10px_24px_rgba(114,89,232,.32)] transition hover:bg-[#6248d5]"
+              className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#7259e8] px-3.5 text-xs font-extrabold text-white shadow-[0_10px_24px_rgba(114,89,232,.32)] transition hover:bg-[#6248d5]"
             >
-              {stepIndex >= total - 1 ? "Finish" : "Next"}
-              {stepIndex < total - 1 && <ArrowRight className="size-3.5" />}
+              <span>{stepIndex >= total - 1 ? "Finish" : "Next"}</span>
+              {stepIndex < total - 1 && <ArrowRight className="size-3.5 shrink-0" />}
             </button>
           </div>
         </div>
