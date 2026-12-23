@@ -31,7 +31,7 @@ export const metadata: Metadata = {
   },
   formatDetection: { telephone: false },
   icons: {
-    icon: [{ url: "/logo.png", type: "image/png" }],
+    icon: [{ url: "/logo-christmas.png", type: "image/png" }],
     apple: "/icons/apple-touch-icon.png",
   },
   keywords: [
@@ -74,7 +74,7 @@ export const metadata: Metadata = {
     type: "website",
     images: [
       {
-        url: "/logo.png",
+        url: "/logo-christmas.png",
         width: 800,
         height: 800,
         alt: "StudyStation — AI Study Companion for Students",
@@ -86,7 +86,7 @@ export const metadata: Metadata = {
     title: "StudyStation — Turn Lectures into Active Learning",
     description:
       "AI-powered lecture capture, structured notes, flashcards, quizzes, and weekly study planner.",
-    images: ["/logo.png"],
+    images: ["/logo-christmas.png"],
   },
   verification: {
     google:

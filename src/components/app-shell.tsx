@@ -1,5 +1,7 @@
 "use client";
 
+import { brandLogoSrc } from "@/lib/seasonal-brand";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
@@ -3347,7 +3349,7 @@ function FunctionalAssistantView({
                 {message.role === "assistant" && (
                   <div className="size-8 shrink-0 overflow-hidden rounded-xl border border-[#e8e4f1] bg-white shadow-xs">
                     <Image
-                      src="/logo.png"
+                      src={brandLogoSrc()}
                       alt="StudyStation"
                       width={32}
                       height={32}
@@ -3408,7 +3410,7 @@ function FunctionalAssistantView({
               <div className="flex gap-3">
                 <div className="size-8 shrink-0 overflow-hidden rounded-xl border border-[#e8e4f1] bg-white shadow-xs">
                   <Image
-                    src="/logo.png"
+                    src={brandLogoSrc()}
                     alt="StudyStation"
                     width={32}
                     height={32}

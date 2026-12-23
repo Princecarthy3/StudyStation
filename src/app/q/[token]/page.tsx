@@ -34,7 +34,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { token } = await params;
   const meta = await loadShareMeta(token);
   const site = getSiteUrl();
-  const logo = `${site}/logo.png`;
+  const logo = `${site}/logo-christmas.png`;
 
   if (!meta) {
     return {

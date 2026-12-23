@@ -1,3 +1,4 @@
+import { brandLogoSrc } from "@/lib/seasonal-brand";
 import Image from "next/image";
 
 export function SleekLoader({ label = "Loading StudyStation..." }: { label?: string }) {
@@ -30,7 +31,7 @@ export function SleekLoader({ label = "Loading StudyStation..." }: { label?: str
           </div>
           <div className="ss-float-slow relative grid size-16 place-items-center overflow-hidden rounded-2xl border border-white bg-white shadow-[0_14px_34px_rgba(114,89,232,0.28)]">
             <Image
-              src="/logo.png"
+              src={brandLogoSrc()}
               alt="StudyStation"
               width={64}
               height={64}

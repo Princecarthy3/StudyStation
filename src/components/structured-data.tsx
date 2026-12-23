@@ -20,7 +20,7 @@ export function StructuredData() {
       url: siteUrl,
       logo: {
         "@type": "ImageObject",
-        url: `${siteUrl}/logo.png`,
+        url: `${siteUrl}/logo-christmas.png`,
       },
     },
   };
@@ -41,7 +41,7 @@ export function StructuredData() {
     },
     description:
       "All-in-one AI study assistant for university students. Record lectures, auto-transcribe audio/video, generate structured revision notes, active-recall flashcard decks, practice exam quizzes, and manage your semester study routine.",
-    image: `${siteUrl}/logo.png`,
+    image: `${siteUrl}/logo-christmas.png`,
     author: {
       "@type": "Organization",
       name: "StudyStation",
@@ -64,7 +64,7 @@ export function StructuredData() {
     "@id": `${siteUrl}/#organization`,
     name: "StudyStation",
     url: siteUrl,
-    logo: `${siteUrl}/logo.png`,
+    logo: `${siteUrl}/logo-christmas.png`,
     email: "studystation.support@gmail.com",
     contactPoint: {
       "@type": "ContactPoint",

@@ -1,5 +1,7 @@
 "use client";
 
+import { brandLogoSrc } from "@/lib/seasonal-brand";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -153,7 +155,7 @@ export function SharedQuizClient({ token }: { token: string }) {
         <div className="mx-auto max-w-xl rounded-[28px] border border-[#e9e5ef] bg-white p-7 shadow-sm sm:p-9">
           <div className="mb-4 flex justify-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="StudyStation" className="size-14 rounded-2xl object-contain" />
+            <img src={brandLogoSrc()} alt="StudyStation" className="size-14 rounded-2xl object-contain" />
           </div>
           <p className="text-center text-[10px] font-black uppercase tracking-[.16em] text-[#7259e8]">Try out this quiz</p>
           <h1 className="mt-2 text-center text-2xl font-black tracking-[-0.6px] text-[#17132d] sm:text-3xl">{quiz.title}</h1>
@@ -360,7 +362,7 @@ function Shell({ children, wide }: { children: React.ReactNode; wide?: boolean }
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2 text-sm font-black tracking-tight text-[#17132d]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="" className="size-8 rounded-xl object-contain" />
+            <img src={brandLogoSrc()} alt="" className="size-8 rounded-xl object-contain" />
             StudyStation
           </Link>
           <Link href="/auth/register" className="text-xs font-extrabold text-[#7259e8] hover:underline">

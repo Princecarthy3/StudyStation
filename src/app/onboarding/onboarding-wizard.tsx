@@ -1,5 +1,7 @@
 "use client";
 
+import { brandLogoSrc } from "@/lib/seasonal-brand";
+
 import { useEffect, useMemo, useState } from "react";
 import { useActionState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, GraduationCap, LoaderCircle, Plus, Trash2 } from "lucide-react";
@@ -165,7 +167,7 @@ export function OnboardingWizard({
     <main className="hero-glow relative min-h-screen overflow-x-clip bg-[#fbfaff] px-4 py-6 sm:px-8">
       <div className="relative mx-auto flex min-h-[calc(100vh-3rem)] max-w-[900px] flex-col">
         <header className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-2.5"><Image src="/logo.png" alt="" width={36} height={36} className="size-9 rounded-[11px] object-cover" /><b className="text-xl font-extrabold tracking-[-.7px]">StudyStation</b></span>
+          <span className="inline-flex items-center gap-2.5"><Image src={brandLogoSrc()} alt="" width={36} height={36} className="size-9 rounded-[11px] object-cover" /><b className="text-xl font-extrabold tracking-[-.7px]">StudyStation</b></span>
           <span className="text-xs font-bold text-[#8b8593]">Step {step + 1} of 3</span>
         </header>
 

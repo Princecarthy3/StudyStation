@@ -1,5 +1,7 @@
 "use client";
 
+import { brandLogoSrc } from "@/lib/seasonal-brand";
+
 import { useEffect, useRef, useState, useCallback, memo } from "react";
 import Image from "next/image";
 import {
@@ -839,7 +841,7 @@ export function StudyCallDialog({
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-[#120f24]/90 px-4 backdrop-blur-md sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <Image
-            src="/logo.png"
+            src={brandLogoSrc()}
             alt="StudyStation"
             width={36}
             height={36}
