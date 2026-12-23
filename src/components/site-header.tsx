@@ -6,6 +6,7 @@ import { Download, Menu, X } from "lucide-react";
 import { AndroidIcon } from "@/components/android-icon";
 import { WindowsIcon } from "@/components/windows-icon";
 import { Brand } from "@/components/brand";
+import { ChristmasFairyLights, SnowToggleButton } from "@/components/festive-christmas";
 import { useInstallApp } from "@/components/install-app";
 import { MICROSOFT_STORE_URL } from "@/lib/windows-download";
 
@@ -41,7 +42,8 @@ export function SiteHeader() {
             <a className="transition hover:text-[#7259e8]" href="#students">For students</a>
             <a className="transition hover:text-[#7259e8]" href="#faq">FAQ</a>
           </nav>
-          <div className="hidden items-center gap-3 md:flex">
+          <div className="hidden items-center gap-2.5 md:flex">
+            <SnowToggleButton variant="header" />
             <button onClick={openInstallInstructions} className="inline-flex h-10 items-center gap-2 rounded-xl px-3.5 text-[13px] font-bold text-[#514a66] transition hover:bg-white/70" type="button">
               <Download className="size-4" /> Install
             </button>
@@ -60,15 +62,19 @@ export function SiteHeader() {
               Sign in
             </Link>
           </div>
-          <button
-            onClick={() => setMenuOpen((value) => !value)}
-            className="grid size-10 place-items-center rounded-xl border border-white/60 bg-white/70 text-[#17132d] shadow-sm backdrop-blur-md md:hidden"
-            aria-label="Toggle navigation"
-            type="button"
-          >
-            {menuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
-          </button>
+          <div className="flex items-center gap-2 md:hidden">
+            <SnowToggleButton variant="header" />
+            <button
+              onClick={() => setMenuOpen((value) => !value)}
+              className="grid size-10 place-items-center rounded-xl border border-white/60 bg-white/70 text-[#17132d] shadow-sm backdrop-blur-md"
+              aria-label="Toggle navigation"
+              type="button"
+            >
+              {menuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
+            </button>
+          </div>
         </div>
+        <ChristmasFairyLights variant="header" className="pointer-events-none absolute inset-x-0 -bottom-[19px] z-40" />
         {menuOpen && (
           <div className="border-t border-white/40 bg-white/80 px-5 py-5 backdrop-blur-2xl md:hidden">
             <nav className="flex flex-col gap-1 text-[15px] font-semibold">

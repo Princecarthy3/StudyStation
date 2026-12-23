@@ -1,6 +1,11 @@
 "use client";
 
 import { brandLogoSrc } from "@/lib/seasonal-brand";
+import {
+  ChristmasFairyLights,
+  SnowToggleButton,
+  WorkspaceChristmasSnow,
+} from "@/components/festive-christmas";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -1358,6 +1363,7 @@ export function AppShell({
 
   return (
     <div className="workspace-shell min-h-screen overflow-x-clip bg-[#f7f6fb] text-[#17132d]">
+      <WorkspaceChristmasSnow />
       {launchSplash !== "done" && (
         <div
           className={`fixed inset-0 z-[200] transition-opacity duration-300 ${
@@ -1396,13 +1402,15 @@ export function AppShell({
           </button>
         </div>
 
+        <ChristmasFairyLights variant="sidebar" className="mt-1.5 opacity-95" />
+
         <button
           onClick={() => {
             setModal("capture");
             setSourceTab("record");
             setSidebarOpen(false);
           }}
-          className="mt-7 flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7259e8] to-[#6045df] text-[12px] font-extrabold shadow-[0_8px_25px_rgba(114,89,232,.35)] transition hover:shadow-[0_12px_30px_rgba(114,89,232,.45)] hover:brightness-105"
+          className="mt-4 flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7259e8] to-[#6045df] text-[12px] font-extrabold shadow-[0_8px_25px_rgba(114,89,232,.35)] transition hover:shadow-[0_12px_30px_rgba(114,89,232,.45)] hover:brightness-105"
           type="button"
         >
           <Plus className="size-4" /> New lecture
@@ -1489,6 +1497,7 @@ export function AppShell({
       <div className="min-h-screen lg:pl-[252px]">
         {/* Glass Header */}
         <header className="sticky top-0 z-30 flex h-[66px] items-center border-b border-[#e9e6ef] bg-[#fbfaff]/95 px-4 sm:px-6 lg:px-8">
+          <ChristmasFairyLights variant="header" className="pointer-events-none absolute inset-x-0 -bottom-[18px] z-30 opacity-85" />
           <button
             onClick={() => setSidebarOpen(true)}
             className="mr-3 grid size-9 place-items-center rounded-xl border border-[#e8e4ef] bg-white lg:hidden"
@@ -1510,6 +1519,7 @@ export function AppShell({
 
           {/* Header Right Actions */}
           <div className="ml-auto flex items-center gap-2.5">
+            <SnowToggleButton variant="app" />
             <button
               type="button"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}

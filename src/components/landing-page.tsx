@@ -1,8 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { useEffect } from "react";
+import { useState, useEffect } from "react";
+import {
+  ChristmasCornerOrnaments,
+  ChristmasSnowfall,
+  useChristmasSnowPreference,
+} from "@/components/festive-christmas";
+import { isHolidaySeason } from "@/lib/seasonal-brand";
 import {
   ArrowRight,
   AudioLines,
@@ -99,6 +104,8 @@ export function LandingPage() {
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
   const [typedText, setTypedText] = useState<string>(HERO_SLIDES[0].phrase);
   const [isDeleting, setIsDeleting] = useState(false);
+  const { snowEnabled } = useChristmasSnowPreference();
+  const festive = isHolidaySeason();
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
@@ -162,7 +169,12 @@ export function LandingPage() {
       <SiteHeader />
 
       {/* Hero Section */}
-      <section className="hero-glow soft-grid relative border-b border-[#ebe8f3]/80 px-5 pb-20 pt-16 sm:pt-24 lg:pb-32 lg:pt-28">
+      <section className="hero-glow soft-grid relative overflow-hidden border-b border-[#ebe8f3]/80 px-5 pb-20 pt-16 sm:pt-24 lg:pb-32 lg:pt-28">
+        <ChristmasSnowfall variant="hero" enabled={snowEnabled} />
+        <ChristmasCornerOrnaments />
+        {festive && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-[radial-gradient(ellipse_at_top,rgba(196,30,58,0.06),transparent_65%),radial-gradient(ellipse_at_20%_10%,rgba(16,185,129,0.07),transparent_50%),radial-gradient(ellipse_at_80%_10%,rgba(251,191,36,0.08),transparent_50%)]" />
+        )}
         <div className="relative z-10 mx-auto max-w-[1240px] text-center">
           {/* Hero Headline */}
           <h1 className="fade-up mx-auto max-w-[980px] text-balance text-[36px] font-black leading-[1.12] tracking-[-1.2px] text-[#17132d] sm:text-[64px] sm:leading-[1.04] sm:tracking-[-3.8px] lg:text-[80px]">
@@ -239,6 +251,9 @@ export function LandingPage() {
 
             {/* Floating Glass Pill Left */}
             <div className="absolute -left-8 top-20 z-20 hidden rounded-2xl border border-white/80 bg-white/80 p-3.5 shadow-[0_20px_50px_rgba(43,35,83,.14)] backdrop-blur-xl lg:block float-slow">
+              {festive && (
+                <span aria-hidden="true" className="absolute -right-2 -top-2.5 text-base drop-shadow-sm">❄️</span>
+              )}
               <div className="flex items-center gap-3">
                 <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-tr from-[#34d399] to-[#059669] text-white shadow-sm">
                   <Check className="size-4.5" />
@@ -252,6 +267,9 @@ export function LandingPage() {
 
             {/* Floating Glass Pill Right */}
             <div className="absolute -right-8 bottom-24 z-20 hidden rounded-2xl border border-white/80 bg-white/80 p-3.5 shadow-[0_20px_50px_rgba(43,35,83,.14)] backdrop-blur-xl lg:block float-slow" style={{ animationDelay: "-2.5s" }}>
+              {festive && (
+                <span aria-hidden="true" className="absolute -left-2 -top-2.5 text-base drop-shadow-sm">🎄</span>
+              )}
               <div className="flex items-center gap-3">
                 <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-tr from-[#fbbf24] to-[#d97706] text-white shadow-sm">
                   <Flame className="size-4.5 fill-current" />
@@ -264,7 +282,10 @@ export function LandingPage() {
             </div>
 
             {/* Main Glass Workspace Window */}
-            <div className="glass-panel-dark overflow-hidden rounded-[32px] p-2.5 sm:p-3.5">
+            <div className="glass-panel-dark relative overflow-hidden rounded-[32px] p-2.5 sm:p-3.5">
+              {festive && (
+                <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#dc2626] via-[#fbbf24] via-[#10b981] to-[#7259e8] opacity-90" />
+              )}
               {/* Window Header */}
               <div className="flex flex-col gap-3 rounded-[24px] border border-white/10 bg-[#1e1939]/95 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                 <div className="flex items-center gap-2">
@@ -1105,9 +1126,24 @@ export function LandingPage() {
 
       {/* Final Glass CTA Section */}
       <section className="px-5 pb-16 pt-8">
-        <div data-reveal className="card-shine relative mx-auto max-w-[1140px] overflow-hidden rounded-[36px] bg-gradient-to-tr from-[#654ad8] via-[#7259e8] to-[#8d76ff] px-6 py-16 text-center text-white shadow-[0_25px_60px_rgba(114,89,232,0.3)] sm:px-12 sm:py-20">
+        <div
+          data-reveal
+          className={`card-shine relative mx-auto max-w-[1140px] overflow-hidden rounded-[36px] px-6 py-16 text-center text-white shadow-[0_25px_60px_rgba(114,89,232,0.3)] sm:px-12 sm:py-20 ${
+            festive
+              ? "bg-[linear-gradient(135deg,#2a1d6c_0%,#5c42d6_45%,#125e49_100%)]"
+              : "bg-gradient-to-tr from-[#654ad8] via-[#7259e8] to-[#8d76ff]"
+          }`}
+        >
           <div className="absolute -left-16 -top-24 size-80 rounded-full bg-white/10 blur-xl pointer-events-none" />
           <div className="absolute -bottom-32 -right-16 size-80 rounded-full bg-[#ffdf78]/20 blur-xl pointer-events-none" />
+          {festive && (
+            <>
+              <div className="pointer-events-none absolute -top-20 left-1/2 size-72 -translate-x-1/2 rounded-full bg-[#dc2626]/20 blur-2xl" />
+              <div className="relative mx-auto mb-3 inline-flex items-center gap-2 rounded-full border border-[#ffd878]/35 bg-white/10 px-4 py-1.5 text-[11px] font-black tracking-wide text-[#ffebb0] backdrop-blur-md">
+                <span aria-hidden="true">🎄</span> Merry Christmas &amp; Happy Holidays from StudyStation <span aria-hidden="true">✨</span>
+              </div>
+            </>
+          )}
 
           <Sparkles className="mx-auto size-8 text-[#ffdf78]" />
           <h2 className="relative mx-auto mt-5 max-w-[720px] text-balance text-[38px] font-black leading-[1.05] tracking-[-2px] sm:text-[56px]">
@@ -1162,7 +1198,7 @@ export function LandingPage() {
 
           <div className="flex flex-col items-center justify-between gap-3 pt-6 text-[11px] font-bold text-[#8c8699] sm:flex-row">
             <p>© 2026 StudyStation. Made for your learning journey.</p>
-            <p>Your study space, organized around you.</p>
+            <p>{festive ? "Warm Christmas wishes & bright grades ahead 🎄❄️" : "Your study space, organized around you."}</p>
           </div>
         </div>
       </footer>

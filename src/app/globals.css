@@ -1487,10 +1487,184 @@ html[data-theme="dark"] .workspace-shell .flashcard-3d-back {
   .ss-skeleton,
   .flashcard-slide-next,
   .flashcard-slide-prev,
-  .flashcard-know-pop {
+  .flashcard-know-pop,
+  .christmas-snowflake,
+  .christmas-bulb,
+  .christmas-sway-left,
+  .christmas-sway-right,
+  .christmas-gentle-spin {
     animation: none !important;
   }
   .flashcard-3d-inner {
     transition: transform 0.01s !important;
   }
+}
+
+/* ——— Christmas / Holiday Seasonal Aesthetics ——— */
+@keyframes christmas-snow-fall {
+  0% {
+    transform: translate3d(0, -32px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(var(--snow-drift, 14px), 52vh, 0) rotate(180deg);
+  }
+  100% {
+    transform: translate3d(0, 108vh, 0) rotate(360deg);
+  }
+}
+
+@keyframes christmas-bulb-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+    filter: brightness(1.15);
+  }
+  50% {
+    opacity: 0.48;
+    filter: brightness(0.75);
+  }
+}
+
+@keyframes christmas-ornament-sway {
+  0%,
+  100% {
+    transform: rotate(-1.6deg);
+  }
+  50% {
+    transform: rotate(1.8deg);
+  }
+}
+
+@keyframes christmas-snow-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.christmas-snowflake {
+  position: absolute;
+  top: -32px;
+  will-change: transform;
+  animation-name: christmas-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.christmas-bulb {
+  animation-name: christmas-bulb-twinkle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.christmas-sway-left {
+  transform-origin: top left;
+  animation: christmas-ornament-sway 5.8s ease-in-out infinite;
+}
+
+.christmas-sway-right {
+  transform-origin: top right;
+  animation: christmas-ornament-sway 6.4s ease-in-out infinite reverse;
+}
+
+.christmas-gentle-spin {
+  animation: christmas-snow-spin 12s linear infinite;
+}
+
+/* Holiday Workspace Greeting Banner (Light + Dark modes) */
+.festive-dashboard-banner {
+  border-color: #e4ddf9 !important;
+  background: linear-gradient(125deg, #ffffff 0%, #f5f1ff 48%, #eefbf6 100%) !important;
+  box-shadow: 0 12px 32px rgba(114, 89, 232, 0.08);
+}
+
+.festive-dashboard-banner .festive-emblem {
+  background: linear-gradient(135deg, #fff5f5 0%, #eefbf6 100%) !important;
+  border: 1px solid #f4d8dc !important;
+}
+
+.festive-dashboard-banner .festive-badge {
+  background: linear-gradient(90deg, #fce8ec 0%, #fff7df 100%) !important;
+  color: #b4233c !important;
+  border: 1px solid #f7ccd5 !important;
+}
+
+.festive-dashboard-banner .festive-banner-title {
+  color: #17132d !important;
+}
+
+.festive-dashboard-banner .festive-banner-copy {
+  color: #6b647c !important;
+}
+
+.festive-dashboard-banner .festive-cta-btn {
+  background: linear-gradient(135deg, #c41e3a 0%, #9f1239 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 16px rgba(196, 30, 58, 0.24);
+}
+
+.festive-dashboard-banner .festive-cta-btn:hover {
+  filter: brightness(1.06);
+}
+
+.festive-dashboard-banner .festive-secondary-btn {
+  border: 1px solid #cfe9dc !important;
+  background: #edf9f3 !important;
+  color: #156e48 !important;
+}
+
+.festive-dashboard-banner .festive-secondary-btn:hover {
+  background: #dff4ea !important;
+}
+
+.festive-dashboard-banner .festive-dismiss-btn {
+  color: #8b849b !important;
+}
+
+.festive-dashboard-banner .festive-dismiss-btn:hover {
+  background: rgba(114, 89, 232, 0.08) !important;
+  color: #2d2546 !important;
+}
+
+html[data-theme="dark"] .workspace-shell .festive-dashboard-banner {
+  border-color: rgba(167, 148, 255, 0.26) !important;
+  background: linear-gradient(125deg, rgba(38, 32, 62, 0.94) 0%, rgba(28, 34, 48, 0.94) 55%, rgba(22, 46, 40, 0.92) 100%) !important;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.38);
+}
+
+html[data-theme="dark"] .workspace-shell .festive-dashboard-banner .festive-emblem {
+  background: rgba(255, 255, 255, 0.07) !important;
+  border: 1px solid rgba(255, 215, 120, 0.24) !important;
+}
+
+html[data-theme="dark"] .workspace-shell .festive-dashboard-banner .festive-badge {
+  background: rgba(220, 38, 38, 0.2) !important;
+  color: #fda4af !important;
+  border: 1px solid rgba(253, 164, 175, 0.28) !important;
+}
+
+html[data-theme="dark"] .workspace-shell .festive-dashboard-banner .festive-banner-title {
+  color: #ffffff !important;
+}
+
+html[data-theme="dark"] .workspace-shell .festive-dashboard-banner .festive-banner-copy {
+  color: #c7c1da !important;
+}
+
+html[data-theme="dark"] .workspace-shell .festive-dashboard-banner .festive-secondary-btn {
+  border-color: rgba(52, 211, 153, 0.3) !important;
+  background: rgba(16, 185, 129, 0.14) !important;
+  color: #6ee7b7 !important;
+}
+
+html[data-theme="dark"] .workspace-shell .festive-dashboard-banner .festive-dismiss-btn {
+  color: #a9a1c2 !important;
+}
+
+html[data-theme="dark"] .workspace-shell .festive-snow-btn {
+  background: #232032 !important;
+  border-color: #3b3750 !important;
+  color: #93c5fd !important;
 }

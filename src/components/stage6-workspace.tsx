@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { PdfPageViewer } from "@/components/pdf-page-viewer";
+import { WorkspaceHolidayBanner } from "@/components/festive-christmas";
 import type { ReactNode } from "react";
 import { AudioPlayer } from "@/components/audio-player";
 import { exportNoteToPdf } from "@/lib/pdf-export";
@@ -259,6 +260,12 @@ export function Stage6Dashboard({
       </div>
       <button type="button" onClick={() => setTaskDialog(true)} className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-xl bg-[#7259e8] px-4 text-[11px] font-extrabold text-white transition hover:bg-[#8069ed] sm:self-auto"><Plus className="size-4" /> Add a task</button>
     </section>
+
+    <WorkspaceHolidayBanner
+      firstName={firstName}
+      onAskAssistant={onAssistant}
+      onOpenPlanner={onOpenPlanner}
+    />
 
     <section aria-label="Quick actions" className="grid gap-2 sm:grid-cols-3">
       <QuickAction icon={Upload} title="Upload a lecture" copy="Turn class material into notes" onClick={onCapture} />
