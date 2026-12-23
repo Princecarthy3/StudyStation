@@ -1,7 +1,8 @@
-const CACHE_NAME = "studystation-public-v6";
+const CACHE_NAME = "studystation-public-v7";
 const STATIC_ASSETS = [
   "/offline.html",
   "/logo.png",
+  "/logo-christmas.png",
   "/icons/apple-touch-icon.png",
   "/icons/icon-192.png",
   "/icons/icon-512.png",

@@ -19,15 +19,8 @@ export function Brand({ compact = false, inverse = false }: { compact?: boolean;
           width={36}
           height={36}
           priority
-          className={`size-8 shrink-0 object-contain sm:size-9 ${
-            festive ? "rounded-none" : "rounded-[10px] object-cover sm:rounded-[11px]"
-          }`}
+          className="size-8 shrink-0 rounded-[10px] object-cover sm:size-9 sm:rounded-[11px]"
         />
-        {festive && (
-          <span className="pointer-events-none absolute -right-1 -top-1 text-[10px] leading-none sm:text-xs" aria-hidden>
-            ❄️
-          </span>
-        )}
       </span>
       {!compact && (
         <span

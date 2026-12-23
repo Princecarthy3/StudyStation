@@ -1,6 +1,7 @@
 import React from "react";
 import { AbsoluteFill, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import type { SceneThemeAccent } from "@/lib/video-storyboard";
+import { brandLogoFile } from "@/lib/seasonal-brand";
 import { useVideoTheme } from "../theme";
 import { CaptionsOverlay } from "./CaptionsOverlay";
 
@@ -200,7 +201,7 @@ export const SceneFrame: React.FC<SceneFrameProps> = ({
                 }}
               >
                 <Img
-                  src={staticFile("logo.png")}
+                  src={staticFile(brandLogoFile())}
                   style={{
                     width: 24,
                     height: 24,

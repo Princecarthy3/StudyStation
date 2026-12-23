@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSiteUrl } from "@/lib/site-url";
+import { brandLogoSrc } from "@/lib/seasonal-brand";
 import { SharedQuizClient } from "./shared-quiz-client";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { token } = await params;
   const meta = await loadShareMeta(token);
   const site = getSiteUrl();
-  const logo = `${site}/logo-christmas.png`;
+  const logo = `${site}${brandLogoSrc()}`;
 
   if (!meta) {
     return {

@@ -7,6 +7,10 @@ export function isHolidaySeason(date = new Date()): boolean {
   return false;
 }
 
+export function brandLogoFile(date = new Date()): string {
+  return isHolidaySeason(date) ? "logo-christmas.png" : "logo.png";
+}
+
 export function brandLogoSrc(date = new Date()): string {
-  return isHolidaySeason(date) ? "/logo-christmas.png" : "/logo.png";
+  return `/${brandLogoFile(date)}`;
 }

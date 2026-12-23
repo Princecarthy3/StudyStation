@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import { isVideoGenerationEnabled } from "@/lib/video-feature";
+import { brandLogoSrc } from "@/lib/seasonal-brand";
 
 const TOUR_STORAGE_PREFIX = "studystation-app-tour-v2:";
 
@@ -119,7 +120,7 @@ function LogoMark({ size = 36 }: { size?: number }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src="/logo.png"
+      src={brandLogoSrc()}
       alt=""
       width={size}
       height={size}

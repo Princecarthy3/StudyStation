@@ -1,7 +1,9 @@
 import { getSiteUrl } from "@/lib/site-url";
+import { brandLogoSrc } from "@/lib/seasonal-brand";
 
 export function StructuredData() {
   const siteUrl = getSiteUrl();
+  const logoUrl = `${siteUrl}${brandLogoSrc()}`;
 
   const websiteSchema = {
     "@context": "https://schema.org",
@@ -20,7 +22,7 @@ export function StructuredData() {
       url: siteUrl,
       logo: {
         "@type": "ImageObject",
-        url: `${siteUrl}/logo-christmas.png`,
+        url: logoUrl,
       },
     },
   };
@@ -41,7 +43,7 @@ export function StructuredData() {
     },
     description:
       "All-in-one AI study assistant for university students. Record lectures, auto-transcribe audio/video, generate structured revision notes, active-recall flashcard decks, practice exam quizzes, and manage your semester study routine.",
-    image: `${siteUrl}/logo-christmas.png`,
+    image: logoUrl,
     author: {
       "@type": "Organization",
       name: "StudyStation",
@@ -64,7 +66,7 @@ export function StructuredData() {
     "@id": `${siteUrl}/#organization`,
     name: "StudyStation",
     url: siteUrl,
-    logo: `${siteUrl}/logo-christmas.png`,
+    logo: logoUrl,
     email: "studystation.support@gmail.com",
     contactPoint: {
       "@type": "ContactPoint",
