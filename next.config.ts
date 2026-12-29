@@ -56,6 +56,12 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/q/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
         source: "/.well-known/assetlinks.json",
         headers: [
           { key: "Content-Type", value: "application/json" },
