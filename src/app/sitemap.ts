@@ -12,15 +12,15 @@ export default function sitemap(): MetadataRoute.Sitemap {
     changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"];
     priority: number;
   }> = [
-    { path: "", lastModified: "2026-11-14", changeFrequency: "weekly", priority: 1 },
-    { path: "/features", lastModified: "2026-11-14", changeFrequency: "weekly", priority: 0.9 },
-    { path: "/download", lastModified: "2026-11-10", changeFrequency: "monthly", priority: 0.85 },
-    { path: "/reviews", lastModified: "2026-11-16", changeFrequency: "daily", priority: 0.85 },
-    { path: "/about", lastModified: "2026-11-01", changeFrequency: "monthly", priority: 0.8 },
-    { path: "/faq", lastModified: "2026-11-14", changeFrequency: "weekly", priority: 0.8 },
-    { path: "/community-guidelines", lastModified: "2026-11-01", changeFrequency: "monthly", priority: 0.55 },
-    { path: "/terms", lastModified: "2026-11-01", changeFrequency: "monthly", priority: 0.5 },
-    { path: "/privacy", lastModified: "2026-11-01", changeFrequency: "monthly", priority: 0.5 },
+    { path: "", lastModified: "2026-12-29", changeFrequency: "weekly", priority: 1 },
+    { path: "/features", lastModified: "2026-12-29", changeFrequency: "weekly", priority: 0.9 },
+    { path: "/download", lastModified: "2026-12-29", changeFrequency: "monthly", priority: 0.85 },
+    { path: "/reviews", lastModified: "2026-12-29", changeFrequency: "daily", priority: 0.85 },
+    { path: "/about", lastModified: "2026-12-29", changeFrequency: "monthly", priority: 0.8 },
+    { path: "/faq", lastModified: "2026-12-29", changeFrequency: "weekly", priority: 0.8 },
+    { path: "/community-guidelines", lastModified: "2026-12-29", changeFrequency: "monthly", priority: 0.55 },
+    { path: "/terms", lastModified: "2026-12-29", changeFrequency: "monthly", priority: 0.5 },
+    { path: "/privacy", lastModified: "2026-12-29", changeFrequency: "monthly", priority: 0.5 },
   ];
 
   return pages.map((page) => ({

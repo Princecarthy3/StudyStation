@@ -37,10 +37,10 @@ export function SiteHeader() {
         <div className="mx-auto flex h-[64px] max-w-[1200px] items-center justify-between px-5 sm:h-[72px] lg:px-8">
           <Brand />
           <nav className="hidden items-center gap-8 text-[14px] font-semibold text-[#555064] md:flex" aria-label="Main navigation">
-            <a className="transition hover:text-[#7259e8]" href="#how-it-works">How it works</a>
-            <a className="transition hover:text-[#7259e8]" href="#features">Features</a>
-            <a className="transition hover:text-[#7259e8]" href="#students">For students</a>
-            <a className="transition hover:text-[#7259e8]" href="#faq">FAQ</a>
+            <Link className="transition hover:text-[#7259e8]" href="/#how-it-works">How it works</Link>
+            <Link className="transition hover:text-[#7259e8]" href="/#features">Features</Link>
+            <Link className="transition hover:text-[#7259e8]" href="/#students">For students</Link>
+            <Link className="transition hover:text-[#7259e8]" href="/#faq">FAQ</Link>
           </nav>
           <div className="hidden items-center gap-2.5 md:flex">
             <SnowToggleButton variant="header" />
@@ -78,8 +78,8 @@ export function SiteHeader() {
         {menuOpen && (
           <div className="border-t border-white/40 bg-white/80 px-5 py-5 backdrop-blur-2xl md:hidden">
             <nav className="flex flex-col gap-1 text-[15px] font-semibold">
-              {[["How it works", "#how-it-works"], ["Features", "#features"], ["For students", "#students"], ["FAQ", "#faq"]].map(([label, href]) => (
-                <a key={href} href={href} onClick={() => setMenuOpen(false)} className="rounded-xl px-3 py-3 hover:bg-[#f7f5ff]">{label}</a>
+              {[["How it works", "/#how-it-works"], ["Features", "/#features"], ["For students", "/#students"], ["FAQ", "/#faq"]].map(([label, href]) => (
+                <Link key={href} href={href} onClick={() => setMenuOpen(false)} className="rounded-xl px-3 py-3 hover:bg-[#f7f5ff]">{label}</Link>
               ))}
               <button onClick={openInstallInstructions} className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl border border-[#ded9ee] px-4 py-3 font-bold" type="button"><Download className="size-4" /> Install Web App</button>
               <a href={MICROSOFT_STORE_URL} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-[#0078d4] px-4 py-3 font-bold text-white"><WindowsIcon className="size-4" /> Get on Windows</a>

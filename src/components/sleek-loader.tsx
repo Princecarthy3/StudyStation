@@ -41,9 +41,9 @@ export function SleekLoader({ label = "Loading StudyStation..." }: { label?: str
           </div>
         </div>
 
-        <h1 className="mt-6 text-lg font-black tracking-tight text-[#17132d]">
+        <p className="mt-6 text-lg font-black tracking-tight text-[#17132d]">
           StudyStation
-        </h1>
+        </p>
         <p className="mt-1 text-xs font-bold text-[#756f85]">{label}</p>
 
         {/* Sleek indeterminate progress bar */}

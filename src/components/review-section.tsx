@@ -96,7 +96,6 @@ export function ReviewSection() {
   }, []);
 
   const preview = reviews.slice(0, 3);
-  const hasMore = reviews.length > 3;
 
   return (
     <section id="students" className="px-5 py-24 lg:py-32">
@@ -121,28 +120,25 @@ export function ReviewSection() {
         ) : null}
 
         {preview.length > 0 ? (
-          <>
-            <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-              {preview.map((item) => (
-                <ReviewCard key={item.id} item={item} />
-              ))}
-            </div>
-            {hasMore ? (
-              <div className="mt-8 flex justify-center">
-                <Link
-                  href="/reviews"
-                  className="inline-flex h-11 items-center justify-center rounded-xl border border-[#ddd6ff] bg-white px-5 text-sm font-extrabold text-[#5d48ca] shadow-sm transition hover:bg-[#f7f5ff]"
-                >
-                  View all reviews
-                </Link>
-              </div>
-            ) : null}
-          </>
+          <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {preview.map((item) => (
+              <ReviewCard key={item.id} item={item} />
+            ))}
+          </div>
         ) : !error ? (
           <div className="mt-10 rounded-2xl border border-dashed border-[#dcd6e8] bg-white/60 p-6 text-center text-sm text-[#777180]">
             Student reviews will appear here. Sign in to share the first one from your study space.
           </div>
         ) : null}
+
+        <div className="mt-8 flex justify-center">
+          <Link
+            href="/reviews"
+            className="inline-flex h-11 items-center justify-center rounded-xl border border-[#ddd6ff] bg-white px-5 text-sm font-extrabold text-[#5d48ca] shadow-sm transition hover:bg-[#f7f5ff]"
+          >
+            Read all student reviews
+          </Link>
+        </div>
       </div>
     </section>
   );

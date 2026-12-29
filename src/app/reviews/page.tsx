@@ -162,10 +162,22 @@ export default async function ReviewsPage() {
 
           <nav className="mt-14 flex flex-wrap justify-center gap-3 text-xs font-bold text-[#5d47bd]" aria-label="Related pages">
             <Link href="/features" className="rounded-full bg-[#f3f0ff] px-4 py-2 hover:bg-[#ebe6ff]">Features</Link>
+            <Link href="/download" className="rounded-full bg-[#f3f0ff] px-4 py-2 hover:bg-[#ebe6ff]">Download Apps</Link>
             <Link href="/faq" className="rounded-full bg-[#f3f0ff] px-4 py-2 hover:bg-[#ebe6ff]">FAQ</Link>
             <Link href="/about" className="rounded-full bg-[#f3f0ff] px-4 py-2 hover:bg-[#ebe6ff]">About</Link>
+            <Link href="/terms" className="rounded-full bg-[#f3f0ff] px-4 py-2 hover:bg-[#ebe6ff]">Terms</Link>
+            <Link href="/privacy" className="rounded-full bg-[#f3f0ff] px-4 py-2 hover:bg-[#ebe6ff]">Privacy</Link>
+            <Link href="/community-guidelines" className="rounded-full bg-[#f3f0ff] px-4 py-2 hover:bg-[#ebe6ff]">Community Guidelines</Link>
             <Link href="/auth/register" rel="nofollow" className="rounded-full bg-[#7259e8] px-4 py-2 text-white hover:bg-[#6048d5]">Start free</Link>
           </nav>
+
+          <div className="mt-12 rounded-[24px] border border-[#ebe7f4] bg-white p-6 text-center shadow-sm sm:p-8">
+            <h2 className="text-lg font-black tracking-tight text-[#17132d]">How StudyStation student reviews work</h2>
+            <p className="mx-auto mt-2 max-w-2xl text-xs leading-6 text-[#686276] sm:text-sm">
+              Every review displayed on StudyStation is submitted by a signed-in student from inside their study workspace.
+              Students share how lecture transcription, AI notes, 3D flashcards, practice quizzes, and study planners help across real university courses.
+            </p>
+          </div>
         </div>
       </section>
     </main>

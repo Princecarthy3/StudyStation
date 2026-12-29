@@ -61,7 +61,25 @@ const sections: InfoSection[] = [
   {
     heading: "Is StudyStation free for students?",
     paragraphs: [
-      "You can create an account and use core study tools to capture lectures, generate notes, and organize your semester. Feature availability may expand over time; check the product and account screens for the latest access details.",
+      "You can create an account and use core study tools to capture lectures, generate notes, flashcards, and quizzes, and organize your semester. Feature availability may expand over time; check the product and account screens for the latest access details.",
+    ],
+  },
+  {
+    heading: "Can I export my generated notes and share practice quizzes?",
+    paragraphs: [
+      "Yes. Any organized lecture note can be opened in wide reading mode or exported cleanly to PDF for offline printing and review. You can also generate a shareable quiz link from AI Study Lab so classmates can practice the same set of questions.",
+    ],
+  },
+  {
+    heading: "How do I install StudyStation on Windows, Android, iOS, or desktop browsers?",
+    paragraphs: [
+      "On Windows 10 and 11, you can install the certified StudyStation app from the Microsoft Store. Android users can install the direct APK from our Download page, and iPhone, iPad, Mac, and Chrome users can add StudyStation as a Progressive Web App (PWA) directly from the browser.",
+    ],
+  },
+  {
+    heading: "How does StudyStation protect my account and uploaded course content?",
+    paragraphs: [
+      "All accounts use encrypted authentication and row-level database access controls so only you can access your private courses, recordings, transcripts, and notes. You can delete individual lectures or your entire account at any time.",
     ],
   },
 ];

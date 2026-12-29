@@ -32,6 +32,7 @@ export const footerLinkGroups: { title: string; links: { href: string; label: st
     links: [
       { href: "/about", label: "About StudyStation" },
       { href: "/features", label: "Features" },
+      { href: "/reviews", label: "Student Reviews" },
       { href: "/download", label: "Download Android" },
       { href: "https://apps.microsoft.com/detail/9PP0J63X4F1S", label: "Download for Windows" },
       { href: "/faq", label: "FAQs" },
@@ -101,8 +102,15 @@ export function InfoPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(schemas.length === 1 ? schemas[0] : schemas) }}
       />
-      <header className="info-enter relative z-10 mx-auto flex max-w-[1180px] items-center justify-between">
+      <header className="info-enter relative z-10 mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-3">
         <Brand />
+        <nav className="hidden items-center gap-6 text-xs font-bold text-[#555064] md:flex" aria-label="Public pages">
+          <Link href="/features" className="transition hover:text-[#7259e8]">Features</Link>
+          <Link href="/reviews" className="transition hover:text-[#7259e8]">Reviews</Link>
+          <Link href="/download" className="transition hover:text-[#7259e8]">Download</Link>
+          <Link href="/faq" className="transition hover:text-[#7259e8]">FAQ</Link>
+          <Link href="/about" className="transition hover:text-[#7259e8]">About</Link>
+        </nav>
         <Link href="/" className="group inline-flex items-center gap-2 rounded-full border border-[#e6e1ef] bg-white/80 px-4 py-2.5 text-xs font-bold text-[#514a66] shadow-sm backdrop-blur transition duration-300 hover:-translate-y-0.5 hover:border-[#c9bdf4] hover:text-[#7259e8]">
           <ArrowRight className="size-3.5 rotate-180 transition-transform group-hover:-translate-x-1" />
           Back to home

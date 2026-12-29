@@ -947,6 +947,21 @@ export function LandingPage() {
               </div>
             </article>
           </div>
+
+          <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
+            <Link
+              href="/features"
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#ddd6ff] bg-white px-5 text-[13px] font-extrabold text-[#5d48ca] shadow-sm transition hover:bg-[#f7f5ff]"
+            >
+              Explore all features in detail <ArrowRight className="size-4" />
+            </Link>
+            <Link
+              href="/about"
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#e7e3f0] bg-white px-5 text-[13px] font-bold text-[#514a66] transition hover:border-[#7259e8] hover:text-[#7259e8]"
+            >
+              About StudyStation
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -1003,6 +1018,15 @@ export function LandingPage() {
               </div>
             ))}
           </div>
+
+          <div className="mt-8 flex justify-center">
+            <Link
+              href="/faq"
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#ddd6ff] bg-white px-5 text-[13px] font-extrabold text-[#5d48ca] shadow-sm transition hover:bg-[#f7f5ff]"
+            >
+              Read all FAQs <ArrowRight className="size-4" />
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -1051,6 +1075,15 @@ export function LandingPage() {
                 <p className="max-w-[700px] pt-3 text-[13px] leading-6 text-[#696277]">{answer}</p>
               </details>
             ))}
+          </div>
+
+          <div className="mt-8 flex justify-center">
+            <Link
+              href="/faq"
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#ddd6ff] bg-white px-5 text-[13px] font-extrabold text-[#5d48ca] shadow-sm transition hover:bg-[#f7f5ff]"
+            >
+              Read all FAQs <ArrowRight className="size-4" />
+            </Link>
           </div>
         </div>
       </section>
