@@ -27,6 +27,8 @@ import {
   X,
 } from "lucide-react";
 import type { StudyLabAction, StudyLabOutput } from "@/lib/study-lab-validation";
+import { isQuestionAnswered, isQuestionCorrect } from "@/lib/study-lab-validation";
+import { ShortAnswerQuestion } from "@/components/short-answer-question";
 import { DURATION_TIER_CONFIG, type VideoDurationTier, type VideoSourceType } from "@/lib/video-storyboard";
 import { VIDEO_THEME_LIST, type VideoThemeId } from "@/lib/video-themes";
 import { isVideoGenerationEnabled } from "@/lib/video-feature";
@@ -80,7 +82,7 @@ const actionDescriptions: Record<LabAction, string> = {
   explain: "Ask for a clear explanation of a concept from the selected lecture.",
   ask: "Ask a direct question and receive an answer grounded in the transcript.",
   flashcards: "Create active-recall cards from the key ideas.",
-  quiz: "Build a multiple-choice practice quiz with explanations.",
+  quiz: "Build MCQ, True/False, Fill-in, or Short Answer quizzes with explanations.",
   simplify: "Rephrase a challenging passage in simpler language.",
   video: "Generate an animated, narrated video lesson sent to Video Studio.",
 };
@@ -133,7 +135,7 @@ export function AiStudyLab({
   const [videoInstructions, setVideoInstructions] = useState("");
   const videoFileInputRef = useRef<HTMLInputElement | null>(null);
   const [difficulty, setDifficulty] = useState("standard");
-  const [questionType, setQuestionType] = useState<"multiple_choice" | "true_false" | "fill_in" | "mixed">("multiple_choice");
+  const [questionType, setQuestionType] = useState<"multiple_choice" | "true_false" | "fill_in" | "short_answer" | "mixed">("multiple_choice");
   const [count, setCount] = useState(8);
   const [countInput, setCountInput] = useState("8");
   const [instructions, setInstructions] = useState("");
@@ -145,7 +147,7 @@ export function AiStudyLab({
   const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState(false);
   const [editedOutput, setEditedOutput] = useState("");
-  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [answers, setAnswers] = useState<Record<number, number | string>>({});
   const [showQuizResults, setShowQuizResults] = useState(false);
   const [revealedCards, setRevealedCards] = useState<Record<number, boolean>>({});
   const [quizFullscreen, setQuizFullscreen] = useState(false);
@@ -516,7 +518,7 @@ export function AiStudyLab({
   }
 
   const quizScore = current?.output && "questions" in current.output
-    ? current.output.questions.reduce((score, item, index) => score + (answers[index] === item.correctIndex ? 1 : 0), 0)
+    ? current.output.questions.reduce((score, item, index) => score + (isQuestionCorrect(answers[index], item) ? 1 : 0), 0)
     : 0;
 
   return <div className="fade-up space-y-5">
@@ -923,12 +925,13 @@ export function AiStudyLab({
                   <label className="text-[10px] font-extrabold text-[#5d5768]">QUESTION FORMAT
                     <select
                       value={questionType}
-                      onChange={(event) => setQuestionType(event.target.value as "multiple_choice" | "true_false" | "fill_in" | "mixed")}
+                      onChange={(event) => setQuestionType(event.target.value as "multiple_choice" | "true_false" | "fill_in" | "short_answer" | "mixed")}
                       className="mt-1.5 h-10 w-full rounded-xl border border-[#e7e3ec] bg-white px-3 text-xs font-semibold outline-none focus:border-[#aa9af0]"
                     >
                       <option value="multiple_choice">Multiple Choice (Objs)</option>
                       <option value="true_false">True / False</option>
                       <option value="fill_in">Fill-in-the-blanks (Fill-ins)</option>
+                      <option value="short_answer">Short Answer (Definitions &amp; Explanations)</option>
                       <option value="mixed">Mixed (All Question Types)</option>
                     </select>
                   </label>
@@ -1477,9 +1480,11 @@ function QuizReadyCard({
       ? "True / False"
       : questionType === "fill_in"
         ? "Fill-in-the-blanks"
-        : questionType === "mixed"
-          ? "Mixed Types"
-          : "Multiple Choice";
+        : questionType === "short_answer"
+          ? "Short Answer"
+          : questionType === "mixed"
+            ? "Mixed Types"
+            : "Multiple Choice";
 
   return (
     <div className="mt-3 overflow-hidden rounded-2xl border border-[#dcd4f5] bg-gradient-to-br from-[#faf8ff] via-[#f7f5ff] to-[#f0ebff] p-5 shadow-sm">
@@ -1756,8 +1761,8 @@ function DocumentReadyCard({
 
 function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQuizResults, revealedCards, setRevealedCards, quizScore, fullscreen = false, quizMode = "practice" }: {
   generation: Generation;
-  answers: Record<number, number>;
-  setAnswers: (value: Record<number, number>) => void;
+  answers: Record<number, number | string>;
+  setAnswers: (value: Record<number, number | string>) => void;
   showQuizResults: boolean;
   setShowQuizResults: (value: boolean) => void;
   revealedCards: Record<number, boolean>;
@@ -1769,18 +1774,19 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
   const [attemptSaving, setAttemptSaving] = useState(false);
   const [attemptMessage, setAttemptMessage] = useState("");
   const [attemptError, setAttemptError] = useState("");
+  const [checkedWritten, setCheckedWritten] = useState<Record<number, boolean>>({});
   const output = generation.output;
   async function saveQuizAttempt(
     generationId: string,
-    questionCount: number,
-    selectedAnswers: Record<number, number>,
+    questionList: Array<{ question: string; choices: string[]; correctIndex: number; explanation: string; type?: "multiple_choice" | "true_false" | "fill_in" | "short_answer"; sampleAnswer?: string; keyPoints?: string[] }>,
+    selectedAnswers: Record<number, number | string>,
     setResultsVisible: (value: boolean) => void,
     setSaving: (value: boolean) => void,
     setMessage: (value: string) => void,
     setError: (value: string) => void,
   ) {
-    const answersToSave = Array.from({ length: questionCount }, (_, index) => selectedAnswers[index]);
-    if (answersToSave.some((answer) => !Number.isInteger(answer))) {
+    const answersToSave = questionList.map((_, index) => selectedAnswers[index]);
+    if (answersToSave.some((answer, idx) => !isQuestionAnswered(answer, questionList[idx]))) {
       setMessage("");
       setError("Answer every question before saving your attempt.");
       return;
@@ -1839,7 +1845,7 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
 
   if ("questions" in output) {
     const letters = ["A", "B", "C", "D", "E", "F"];
-    const totalAnswered = Object.keys(answers).length;
+    const totalAnswered = output.questions.filter((q, idx) => isQuestionAnswered(answers[idx], q)).length;
     const percent = output.questions.length > 0 ? Math.round((quizScore / output.questions.length) * 100) : 0;
 
     return (
@@ -1862,18 +1868,23 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
 
         {/* Questions */}
         {output.questions.map((item, index) => {
-          const isCorrect = answers[index] === item.correctIndex;
-          const qType = item.type || (item.choices.length === 2 && item.choices[0].toLowerCase() === "true" ? "true_false" : /__+/.test(item.question) ? "fill_in" : "multiple_choice");
+          const qType = item.type || (item.choices.length === 0 && item.sampleAnswer ? "short_answer" : item.choices.length === 2 && item.choices[0].toLowerCase() === "true" ? "true_false" : /__+/.test(item.question) ? "fill_in" : "multiple_choice");
+          const isShortAnswer = qType === "short_answer";
+          const answered = isQuestionAnswered(answers[index], item);
+          const isCorrect = isQuestionCorrect(answers[index], item);
+          const showQuestionFeedback = isShortAnswer
+            ? showQuizResults || (quizMode === "practice" && Boolean(checkedWritten[index]))
+            : showQuizResults || (quizMode === "practice" && answers[index] !== undefined);
 
           return (
             <fieldset
               key={`${index}-${item.question.slice(0, 30)}`}
               className={`rounded-2xl border ${fullscreen ? "p-5 sm:p-6" : "p-4"} transition ${
-                (showQuizResults || (quizMode === "practice" && answers[index] !== undefined))
+                showQuestionFeedback
                   ? isCorrect
                     ? "border-[#a7e8c7] bg-[#f9fdfa]"
                     : "border-[#f7c2be] bg-[#fffbfb]"
-                  : answers[index] !== undefined
+                  : answered
                     ? "border-[#c8bef6] bg-white"
                     : "border-[#ebe7f0] bg-white"
               }`}
@@ -1888,79 +1899,99 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
                     <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[8px] font-black uppercase tracking-wide text-emerald-700">True / False</span>
                   ) : qType === "fill_in" ? (
                     <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[8px] font-black uppercase tracking-wide text-amber-700">Fill in blank</span>
+                  ) : isShortAnswer ? (
+                    <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[8px] font-black uppercase tracking-wide text-sky-700">Short Answer</span>
                   ) : (
                     <span className="rounded-md border border-[#e2daf8] bg-[#f4f1ff] px-2 py-0.5 text-[8px] font-black uppercase tracking-wide text-[#7259e8]">Multiple Choice</span>
                   )}
                 </span>
               </div>
 
-              {/* Choices rendering */}
-              <div className={`mt-3 ${qType === "true_false" ? "grid grid-cols-2 gap-2.5" : "space-y-2.5"}`}>
-                {item.choices.map((choice, choiceIndex) => {
-                  const isSelected = answers[index] === choiceIndex;
-                  const isChoiceCorrect = choiceIndex === item.correctIndex;
-                  const letter = letters[choiceIndex] || String(choiceIndex + 1);
+              {isShortAnswer ? (
+                <ShortAnswerQuestion
+                  item={item}
+                  value={typeof answers[index] === "string" ? (answers[index] as string) : ""}
+                  onChange={(nextVal) => {
+                    setAnswers({ ...answers, [index]: nextVal });
+                    setCheckedWritten((prev) => ({ ...prev, [index]: false }));
+                    setShowQuizResults(false);
+                    setAttemptMessage("");
+                    setAttemptError("");
+                  }}
+                  showFeedback={showQuestionFeedback}
+                  canCheck={quizMode === "practice" && !showQuizResults}
+                  onCheck={() => setCheckedWritten((prev) => ({ ...prev, [index]: true }))}
+                  fullscreen={fullscreen}
+                />
+              ) : (
+                <>
+                  {/* Choices rendering */}
+                  <div className={`mt-3 ${qType === "true_false" ? "grid grid-cols-2 gap-2.5" : "space-y-2.5"}`}>
+                    {item.choices.map((choice, choiceIndex) => {
+                      const isSelected = answers[index] === choiceIndex;
+                      const isChoiceCorrect = choiceIndex === item.correctIndex;
+                      const letter = letters[choiceIndex] || String(choiceIndex + 1);
 
-                  // Practice mode: show feedback as soon as an answer is chosen.
-                  // Timed test: only after submit (showQuizResults).
-                  const showFeedback =
-                    showQuizResults || (quizMode === "practice" && answers[index] !== undefined);
+                      const showFeedback =
+                        showQuizResults || (quizMode === "practice" && answers[index] !== undefined);
 
-                  let choiceClass = "border-[#ece8f2] bg-white hover:border-[#cfc6f4] hover:bg-[#faf9fe]";
-                  if (showFeedback) {
-                    if (isChoiceCorrect) {
-                      choiceClass = "border-[#83dcaf] bg-[#eefaf3] text-[#1c6643] font-bold shadow-sm";
-                    } else if (isSelected && !isChoiceCorrect) {
-                      choiceClass = "border-[#f5b8b5] bg-[#fff2f1] text-[#9c3833] line-through";
-                    } else {
-                      choiceClass = "border-[#f0ecf5] bg-white opacity-60";
-                    }
-                  } else if (isSelected) {
-                    choiceClass = "border-[#8e78ea] bg-[#f4f1ff] text-[#17132d] font-bold shadow-sm";
-                  }
+                      let choiceClass = "border-[#ece8f2] bg-white hover:border-[#cfc6f4] hover:bg-[#faf9fe]";
+                      if (showFeedback) {
+                        if (isChoiceCorrect) {
+                          choiceClass = "border-[#83dcaf] bg-[#eefaf3] text-[#1c6643] font-bold shadow-sm";
+                        } else if (isSelected && !isChoiceCorrect) {
+                          choiceClass = "border-[#f5b8b5] bg-[#fff2f1] text-[#9c3833] line-through";
+                        } else {
+                          choiceClass = "border-[#f0ecf5] bg-white opacity-60";
+                        }
+                      } else if (isSelected) {
+                        choiceClass = "border-[#8e78ea] bg-[#f4f1ff] text-[#17132d] font-bold shadow-sm";
+                      }
 
-                  return (
-                    <label
-                      key={`${choiceIndex}-${choice}`}
-                      className={`flex cursor-pointer items-start gap-3 rounded-xl border ${fullscreen ? "p-3.5 sm:p-4 text-sm sm:text-[15px] leading-6" : "p-2.5 text-[10px] leading-4"} transition ${choiceClass}`}
-                    >
-                      <input
-                        type="radio"
-                        name={`question-${index}`}
-                        checked={isSelected}
-                        onChange={() => {
-                          setAnswers({ ...answers, [index]: choiceIndex });
-                          setShowQuizResults(false);
-                          setAttemptMessage("");
-                          setAttemptError("");
-                        }}
-                        className={`${fullscreen ? "mt-1 size-4" : "mt-0.5 size-3.5"} shrink-0 accent-[#7259e8]`}
-                      />
-                      <span className="min-w-0 flex-1">
-                        {qType !== "true_false" && <b className="mr-1.5 text-[#7259e8]">{letter}.</b>}
-                        {choice}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-
-              {/* Explanation callout — instant in practice mode */}
-              {(showQuizResults || (quizMode === "practice" && answers[index] !== undefined)) && (
-                <div className={`mt-3 rounded-xl border border-[#e8e4f2] bg-[#fcfbfe] ${fullscreen ? "p-4 text-sm leading-relaxed" : "p-3 text-[10px] leading-relaxed"}`}>
-                  <div className="flex items-center gap-1.5 font-black">
-                    {isCorrect ? (
-                      <span className="flex items-center gap-1 text-[#287451]">
-                        <Check className="size-3.5" /> Correct!
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1 text-[#a44e48]">
-                        <X className="size-3.5" /> Correct answer: {item.choices[item.correctIndex]}
-                      </span>
-                    )}
+                      return (
+                        <label
+                          key={`${choiceIndex}-${choice}`}
+                          className={`flex cursor-pointer items-start gap-3 rounded-xl border ${fullscreen ? "p-3.5 sm:p-4 text-sm sm:text-[15px] leading-6" : "p-2.5 text-[10px] leading-4"} transition ${choiceClass}`}
+                        >
+                          <input
+                            type="radio"
+                            name={`question-${index}`}
+                            checked={isSelected}
+                            onChange={() => {
+                              setAnswers({ ...answers, [index]: choiceIndex });
+                              setShowQuizResults(false);
+                              setAttemptMessage("");
+                              setAttemptError("");
+                            }}
+                            className={`${fullscreen ? "mt-1 size-4" : "mt-0.5 size-3.5"} shrink-0 accent-[#7259e8]`}
+                          />
+                          <span className="min-w-0 flex-1">
+                            {qType !== "true_false" && <b className="mr-1.5 text-[#7259e8]">{letter}.</b>}
+                            {choice}
+                          </span>
+                        </label>
+                      );
+                    })}
                   </div>
-                  <p className="mt-1 text-[#655e72]">{item.explanation}</p>
-                </div>
+
+                  {/* Explanation callout — instant in practice mode */}
+                  {(showQuizResults || (quizMode === "practice" && answers[index] !== undefined)) && (
+                    <div className={`mt-3 rounded-xl border border-[#e8e4f2] bg-[#fcfbfe] ${fullscreen ? "p-4 text-sm leading-relaxed" : "p-3 text-[10px] leading-relaxed"}`}>
+                      <div className="flex items-center gap-1.5 font-black">
+                        {isCorrect ? (
+                          <span className="flex items-center gap-1 text-[#287451]">
+                            <Check className="size-3.5" /> Correct!
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-1 text-[#a44e48]">
+                            <X className="size-3.5" /> Correct answer: {item.choices[item.correctIndex]}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-[#655e72]">{item.explanation}</p>
+                    </div>
+                  )}
+                </>
               )}
             </fieldset>
           );
@@ -1972,7 +2003,7 @@ function OutputView({ generation, answers, setAnswers, showQuizResults, setShowQ
         <button
           type="button"
           disabled={attemptSaving}
-          onClick={() => void saveQuizAttempt(generation.id, output.questions.length, answers, setShowQuizResults, setAttemptSaving, setAttemptMessage, setAttemptError)}
+          onClick={() => void saveQuizAttempt(generation.id, output.questions, answers, setShowQuizResults, setAttemptSaving, setAttemptMessage, setAttemptError)}
           className={`flex w-full items-center justify-center gap-2 rounded-xl bg-[#17132d] ${fullscreen ? "py-3.5 text-sm" : "py-3 text-xs"} font-black text-white shadow-sm transition hover:bg-[#28214d] disabled:opacity-60`}
         >
           {attemptSaving ? (

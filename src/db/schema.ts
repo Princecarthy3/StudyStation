@@ -344,6 +344,9 @@ export const quizzes = pgTable("quizzes", {
     options: string[];
     answerIndex: number;
     explanation: string;
+    type?: string;
+    sampleAnswer?: string;
+    keyPoints?: string[];
   }>>().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -356,7 +359,7 @@ export const quizAttempts = pgTable("quiz_attempts", {
   id: uuid("id").defaultRandom().primaryKey(),
   quizId: uuid("quiz_id").notNull().references(() => quizzes.id, { onDelete: "cascade" }),
   userId: uuid("user_id").notNull(),
-  answers: jsonb("answers").$type<number[]>().notNull(),
+  answers: jsonb("answers").$type<Array<number | string>>().notNull(),
   score: integer("score").notNull(),
   total: integer("total").notNull(),
   completedAt: timestamp("completed_at", { withTimezone: true }).defaultNow().notNull(),

@@ -18,7 +18,7 @@ export type FlashcardsOutput = {
   cards: Array<{ front: string; back: string }>;
 };
 
-export type QuizQuestionType = "multiple_choice" | "true_false" | "fill_in";
+export type QuizQuestionType = "multiple_choice" | "true_false" | "fill_in" | "short_answer";
 
 export type QuizQuestion = {
   question: string;
@@ -26,12 +26,154 @@ export type QuizQuestion = {
   correctIndex: number;
   explanation: string;
   type?: QuizQuestionType;
+  sampleAnswer?: string;
+  keyPoints?: string[];
 };
 
 export type QuizOutput = {
   title: string;
   questions: QuizQuestion[];
 };
+
+const STOP_WORDS = new Set([
+  "a", "an", "and", "are", "as", "at", "be", "between", "both", "but", "by",
+  "can", "did", "do", "does", "for", "from", "had", "has", "have", "how", "in",
+  "into", "is", "it", "its", "of", "on", "or", "same", "such", "than", "that",
+  "the", "their", "them", "then", "there", "these", "they", "this", "those",
+  "through", "to", "was", "were", "what", "when", "where", "which", "while",
+  "who", "why", "will", "with", "within", "without", "would",
+]);
+
+function normalizeTextTokens(input: string): string[] {
+  return input
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, " ")
+    .split(/[\s-]+/)
+    .map((word) => word.trim())
+    .filter((word) => word.length >= 2 && !STOP_WORDS.has(word));
+}
+
+function tokenMatches(studentTokenSet: Set<string>, studentTextLower: string, phrase: string): boolean {
+  const cleanPhrase = phrase.toLowerCase().trim();
+  if (!cleanPhrase) return false;
+  if (cleanPhrase.length >= 3 && studentTextLower.includes(cleanPhrase)) return true;
+
+  const phraseTokens = normalizeTextTokens(cleanPhrase);
+  if (phraseTokens.length === 0) return false;
+
+  let matched = 0;
+  for (const token of phraseTokens) {
+    if (studentTokenSet.has(token)) {
+      matched += 1;
+      continue;
+    }
+    // Lightweight stem/prefix overlap for words >= 4 chars (e.g., "mitochondria" / "mitochondrial")
+    if (token.length >= 4) {
+      const prefix = token.slice(0, Math.min(token.length - 1, Math.max(4, Math.floor(token.length * 0.72))));
+      for (const sTok of studentTokenSet) {
+        if (sTok.startsWith(prefix) || token.startsWith(sTok.slice(0, Math.max(4, Math.floor(sTok.length * 0.72))))) {
+          matched += 1;
+          break;
+        }
+      }
+    }
+  }
+  return matched / phraseTokens.length >= 0.55;
+}
+
+export type ShortAnswerEvaluation = {
+  isCorrect: boolean;
+  matchRatio: number;
+  matchedPoints: string[];
+  missedPoints: string[];
+};
+
+/** Evaluates a written short answer against expected key points and the model sample answer. */
+export function evaluateShortAnswer(
+  userAnswer: string | undefined,
+  question: Pick<QuizQuestion, "sampleAnswer" | "keyPoints" | "explanation">
+): ShortAnswerEvaluation {
+  const trimmed = typeof userAnswer === "string" ? userAnswer.trim() : "";
+  const keyPoints = Array.isArray(question.keyPoints)
+    ? question.keyPoints.map((kp) => kp.trim()).filter(Boolean)
+    : [];
+
+  if (!trimmed) {
+    return {
+      isCorrect: false,
+      matchRatio: 0,
+      matchedPoints: [],
+      missedPoints: keyPoints,
+    };
+  }
+
+  const studentLower = trimmed.toLowerCase();
+  const studentTokens = normalizeTextTokens(trimmed);
+  const studentTokenSet = new Set(studentTokens);
+
+  if (keyPoints.length > 0) {
+    const matchedPoints: string[] = [];
+    const missedPoints: string[] = [];
+    for (const kp of keyPoints) {
+      if (tokenMatches(studentTokenSet, studentLower, kp)) {
+        matchedPoints.push(kp);
+      } else {
+        missedPoints.push(kp);
+      }
+    }
+    const keyRatio = matchedPoints.length / keyPoints.length;
+    const sampleTokens = normalizeTextTokens(question.sampleAnswer || "");
+    const sampleMatches = sampleTokens.filter((tok) => tokenMatches(studentTokenSet, studentLower, tok)).length;
+    const sampleRatio = sampleTokens.length > 0 ? sampleMatches / sampleTokens.length : 0;
+    const matchRatio = Math.max(keyRatio, sampleRatio * 0.9);
+    const isCorrect = keyPoints.length === 1
+      ? matchedPoints.length === 1 || sampleRatio >= 0.5
+      : matchedPoints.length >= Math.ceil(keyPoints.length * 0.5) || sampleRatio >= 0.55;
+    return {
+      isCorrect,
+      matchRatio,
+      matchedPoints,
+      missedPoints,
+    };
+  }
+
+  const sampleText = question.sampleAnswer || question.explanation || "";
+  const sampleTokens = Array.from(new Set(normalizeTextTokens(sampleText)));
+  if (sampleTokens.length === 0) {
+    return {
+      isCorrect: trimmed.length >= 6,
+      matchRatio: trimmed.length >= 6 ? 1 : 0,
+      matchedPoints: [],
+      missedPoints: [],
+    };
+  }
+
+  let matched = 0;
+  for (const tok of sampleTokens) {
+    if (tokenMatches(studentTokenSet, studentLower, tok)) matched += 1;
+  }
+  const matchRatio = matched / sampleTokens.length;
+  return {
+    isCorrect: matchRatio >= 0.45 && studentTokens.length >= 2,
+    matchRatio,
+    matchedPoints: [],
+    missedPoints: [],
+  };
+}
+
+export function isQuestionAnswered(answer: number | string | undefined, question: QuizQuestion): boolean {
+  if (question.type === "short_answer") {
+    return typeof answer === "string" && answer.trim().length > 0;
+  }
+  return Number.isInteger(answer) && (answer as number) >= 0 && (answer as number) < question.choices.length;
+}
+
+export function isQuestionCorrect(answer: number | string | undefined, question: QuizQuestion): boolean {
+  if (question.type === "short_answer") {
+    return evaluateShortAnswer(typeof answer === "string" ? answer : "", question).isCorrect;
+  }
+  return answer === question.correctIndex;
+}
 
 export type StudyLabOutput = SummaryOutput | ExplanationOutput | FlashcardsOutput | QuizOutput;
 
@@ -86,18 +228,27 @@ export function validateStudyOutput(action: StudyLabAction, value: unknown): val
     && output.questions.every((question) => {
       if (!question || typeof question !== "object") return false;
       const item = question as Record<string, unknown>;
+      if (!text(item.question, 1500) || !text(item.explanation, 2500)) return false;
+
+      if (item.type === "short_answer") {
+        const hasValidKeyPoints =
+          item.keyPoints === undefined ||
+          (Array.isArray(item.keyPoints) &&
+            item.keyPoints.length <= 8 &&
+            item.keyPoints.every((kp) => text(kp, 300)));
+        return text(item.sampleAnswer, 2500) && hasValidKeyPoints;
+      }
+
       const choices = item.choices;
       const correctIndex = Number(item.correctIndex);
-      return text(item.question, 1500)
-        && Array.isArray(choices)
+      return Array.isArray(choices)
         && choices.length >= 2
         && choices.length <= 8
         && choices.every((c) => text(c, 800))
         && Number.isFinite(correctIndex)
         && Number.isInteger(correctIndex)
         && correctIndex >= 0
-        && correctIndex < (choices as unknown[]).length
-        && text(item.explanation, 2500);
+        && correctIndex < (choices as unknown[]).length;
     });
 }
 
@@ -156,6 +307,19 @@ export function normalizeQuizOutput(value: unknown, requestedCount: number): Qui
       type = "true_false";
     } else if (["fill_in", "fill-in", "fill_in_the_blank", "fill-ins", "blank"].includes(rawType)) {
       type = "fill_in";
+    } else if ([
+      "short_answer",
+      "short-answer",
+      "shortanswer",
+      "short",
+      "written",
+      "open_ended",
+      "open-ended",
+      "free_response",
+      "free-response",
+      "essay",
+    ].includes(rawType)) {
+      type = "short_answer";
     }
 
     // Extract choices
@@ -168,6 +332,56 @@ export function normalizeQuizOutput(value: unknown, requestedCount: number): Qui
       choices = item.answers.map((c) => String(c ?? "").trim()).filter(Boolean);
     } else if (Array.isArray(item.alternatives)) {
       choices = item.alternatives.map((c) => String(c ?? "").trim()).filter(Boolean);
+    }
+
+    const rawSampleAnswer = [
+      item.sampleAnswer,
+      item.sample_answer,
+      item.modelAnswer,
+      item.model_answer,
+      item.expectedAnswer,
+      item.expected_answer,
+      item.idealAnswer,
+      item.ideal_answer,
+      item.referenceAnswer,
+      item.reference_answer,
+      choices.length === 0 ? item.answer : undefined,
+      choices.length === 0 ? item.solution : undefined,
+    ].find((candidate): candidate is string => typeof candidate === "string" && candidate.trim().length > 0);
+
+    // Auto-detect short answer when the item has a model answer without multiple choices
+    if (type === "multiple_choice" && choices.length === 0 && rawSampleAnswer) {
+      type = "short_answer";
+    }
+
+    if (type === "short_answer") {
+      const explanationRaw = item.explanation ?? item.reason ?? item.rationale ?? item.feedback ?? item.why;
+      const sampleAnswer = (rawSampleAnswer || (typeof explanationRaw === "string" ? explanationRaw : ""))
+        .trim()
+        .slice(0, 2000);
+      if (!sampleAnswer) continue;
+
+      const explanation = typeof explanationRaw === "string" && explanationRaw.trim()
+        ? explanationRaw.trim().slice(0, 2000)
+        : `Key idea: ${sampleAnswer}`;
+
+      const rawKeyPoints = item.keyPoints ?? item.key_points ?? item.rubric ?? item.keywords ?? item.expectedPoints;
+      const keyPoints = Array.isArray(rawKeyPoints)
+        ? rawKeyPoints.map((kp) => String(kp ?? "").trim().slice(0, 280)).filter(Boolean).slice(0, 8)
+        : [];
+
+      questions.push({
+        question: questionText.slice(0, 1200),
+        choices: [],
+        correctIndex: 0,
+        explanation,
+        type: "short_answer",
+        sampleAnswer,
+        keyPoints,
+      });
+
+      if (questions.length >= Math.min(50, Math.max(1, requestedCount || 50))) break;
+      continue;
     }
 
     // Auto-detect True/False if choices are True and False

@@ -96,13 +96,17 @@ html[data-theme="dark"] .workspace-shell [class*="bg-[#fbfaff]"] {
 }
 
 html[data-theme="dark"] .workspace-shell [class*="bg-[#fff1ef]"],
-html[data-theme="dark"] .workspace-shell [class*="bg-[#fef2f2]"] {
+html[data-theme="dark"] .workspace-shell [class*="bg-[#fef2f2]"],
+html[data-theme="dark"] .workspace-shell [class*="bg-[#fffaf3]"],
+html[data-theme="dark"] .workspace-shell [class*="bg-[#fff3ee]"] {
   background-color: #3a2428 !important;
   color: #f5c4c0 !important;
 }
 
 html[data-theme="dark"] .workspace-shell [class*="bg-[#e6f7ef]"],
-html[data-theme="dark"] .workspace-shell [class*="bg-[#dff8ec]"] {
+html[data-theme="dark"] .workspace-shell [class*="bg-[#dff8ec]"],
+html[data-theme="dark"] .workspace-shell [class*="bg-[#f4fbf7]"],
+html[data-theme="dark"] .workspace-shell [class*="bg-[#eaf9f0]"] {
   background-color: #1f332c !important;
   color: #b6e5cf !important;
 }

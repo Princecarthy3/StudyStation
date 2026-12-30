@@ -12,6 +12,8 @@ type QuizQuestion = {
   correctIndex: number;
   explanation: string;
   type?: string;
+  sampleAnswer?: string;
+  keyPoints?: string[];
 };
 
 function isQuizOutput(value: unknown): value is { title?: string; questions: QuizQuestion[] } {
@@ -21,12 +23,14 @@ function isQuizOutput(value: unknown): value is { title?: string; questions: Qui
   return o.questions.every((q) => {
     if (!q || typeof q !== "object") return false;
     const item = q as QuizQuestion;
+    if (typeof item.question !== "string" || typeof item.explanation !== "string") return false;
+    if (item.type === "short_answer") {
+      return typeof item.sampleAnswer === "string" && item.sampleAnswer.trim().length > 0;
+    }
     return (
-      typeof item.question === "string" &&
       Array.isArray(item.choices) &&
       item.choices.length >= 2 &&
-      Number.isInteger(item.correctIndex) &&
-      typeof item.explanation === "string"
+      Number.isInteger(item.correctIndex)
     );
   });
 }

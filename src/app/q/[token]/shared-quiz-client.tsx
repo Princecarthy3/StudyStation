@@ -13,14 +13,10 @@ import {
   Sparkles,
   Timer,
 } from "lucide-react";
+import { isQuestionAnswered, isQuestionCorrect, type QuizQuestion as SharedQuizQuestion } from "@/lib/study-lab-validation";
+import { ShortAnswerQuestion } from "@/components/short-answer-question";
 
-type QuizQuestion = {
-  question: string;
-  choices: string[];
-  correctIndex: number;
-  explanation: string;
-  type?: string;
-};
+type QuizQuestion = SharedQuizQuestion;
 
 type QuizPayload = {
   title: string;
@@ -38,7 +34,8 @@ export function SharedQuizClient({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [quiz, setQuiz] = useState<QuizPayload | null>(null);
   const [mode, setMode] = useState<"practice" | "test">("practice");
-  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [answers, setAnswers] = useState<Record<number, number | string>>({});
+  const [checkedWritten, setCheckedWritten] = useState<Record<number, boolean>>({});
   const [showResults, setShowResults] = useState(false);
   const [timerRunning, setTimerRunning] = useState(false);
   const [timeLeft, setTimeLeft] = useState(0);
@@ -83,6 +80,7 @@ export function SharedQuizClient({ token }: { token: string }) {
     (nextMode: "practice" | "test") => {
       setMode(nextMode);
       setAnswers({});
+      setCheckedWritten({});
       setShowResults(false);
       setCurrentIndex(0);
       setPhase("active");
@@ -98,22 +96,28 @@ export function SharedQuizClient({ token }: { token: string }) {
 
   useEffect(() => {
     if (!timerRunning || mode !== "test" || phase !== "active") return;
-    if (timeLeft <= 0) {
-      setShowResults(true);
-      setTimerRunning(false);
-      setPhase("results");
-      return;
-    }
-    const id = window.setTimeout(() => setTimeLeft((t) => t - 1), 1000);
+    const id = window.setTimeout(() => {
+      if (timeLeft <= 1) {
+        setTimeLeft(0);
+        setShowResults(true);
+        setTimerRunning(false);
+        setPhase("results");
+      } else {
+        setTimeLeft((t) => t - 1);
+      }
+    }, 1000);
     return () => window.clearTimeout(id);
   }, [timerRunning, timeLeft, mode, phase]);
 
   const score = useMemo(() => {
     if (!quiz) return 0;
-    return quiz.questions.reduce((sum, q, i) => sum + (answers[i] === q.correctIndex ? 1 : 0), 0);
+    return quiz.questions.reduce((sum, q, i) => sum + (isQuestionCorrect(answers[i], q) ? 1 : 0), 0);
   }, [quiz, answers]);
 
-  const answeredCount = Object.keys(answers).length;
+  const answeredCount = useMemo(() => {
+    if (!quiz) return 0;
+    return quiz.questions.filter((q, i) => isQuestionAnswered(answers[i], q)).length;
+  }, [quiz, answers]);
 
   function finishQuiz() {
     setShowResults(true);
@@ -227,10 +231,12 @@ export function SharedQuizClient({ token }: { token: string }) {
 
         <div className="space-y-4">
           {questions.map((item, index) => {
+            const isShortAnswer = item.type === "short_answer" || (item.choices.length === 0 && Boolean(item.sampleAnswer));
             const selected = answers[index];
-            const isCorrect = selected === item.correctIndex;
-            // Practice: feedback right after choosing. Test: only after submit.
-            const showFeedback = showResults || (mode === "practice" && selected !== undefined);
+            const isCorrect = isQuestionCorrect(selected, item);
+            const showFeedback = isShortAnswer
+              ? showResults || (mode === "practice" && Boolean(checkedWritten[index]))
+              : showResults || (mode === "practice" && selected !== undefined);
 
             return (
               <div
@@ -243,58 +249,84 @@ export function SharedQuizClient({ token }: { token: string }) {
                     : "border-[#ebe7f2] bg-white"
                 }`}
               >
-                <div className="flex items-start gap-3">
-                  <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-[#f0edff] text-xs font-black text-[#7259e8]">
-                    {index + 1}
-                  </span>
-                  <p className="text-[15px] font-extrabold leading-snug text-[#17132d]">{item.question}</p>
-                </div>
-                <div className="mt-4 space-y-2">
-                  {item.choices.map((choice, choiceIndex) => {
-                    const isSelected = selected === choiceIndex;
-                    let style = "border-[#e7e3ec] bg-white hover:border-[#cfc6f5]";
-                    if (showFeedback) {
-                      if (choiceIndex === item.correctIndex) style = "border-[#86efac] bg-[#f0fdf4]";
-                      else if (isSelected && !isCorrect) style = "border-[#fca5a5] bg-[#fef2f2]";
-                      else style = "border-[#f0ecf5] bg-white opacity-60";
-                    } else if (isSelected) {
-                      style = "border-[#9a88ec] bg-[#f4f1ff] ring-1 ring-[#d9d1fb]";
-                    }
-                    return (
-                      <button
-                        key={choiceIndex}
-                        type="button"
-                        disabled={showResults && mode === "test"}
-                        onClick={() => {
-                          if (showResults) return;
-                          setAnswers((prev) => ({ ...prev, [index]: choiceIndex }));
-                          setCurrentIndex(index);
-                        }}
-                        className={`flex w-full items-start gap-3 rounded-xl border px-3.5 py-3 text-left text-sm transition ${style} disabled:cursor-default`}
-                      >
-                        <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-lg bg-[#f5f2ff] text-[11px] font-black text-[#7259e8]">
-                          {String.fromCharCode(65 + choiceIndex)}
-                        </span>
-                        <span className="font-semibold text-[#2f2a3d]">{choice}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {showFeedback && (
-                  <div
-                    className={`mt-3 rounded-xl px-3.5 py-3 text-sm ${
-                      isCorrect ? "bg-[#f0fdf4] text-[#166534]" : "bg-[#fff7ed] text-[#9a3412]"
-                    }`}
-                  >
-                    <p className="font-extrabold">
-                      {isCorrect
-                        ? "Correct"
-                        : selected === undefined
-                          ? "Not answered"
-                          : `Incorrect — correct answer: ${item.choices[item.correctIndex]}`}
-                    </p>
-                    <p className="mt-1 leading-relaxed text-[#453f52]">{item.explanation}</p>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-[#f0edff] text-xs font-black text-[#7259e8]">
+                      {index + 1}
+                    </span>
+                    <p className="text-[15px] font-extrabold leading-snug text-[#17132d]">{item.question}</p>
                   </div>
+                  {isShortAnswer && (
+                    <span className="shrink-0 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-sky-700">
+                      Short Answer
+                    </span>
+                  )}
+                </div>
+                {isShortAnswer ? (
+                  <ShortAnswerQuestion
+                    item={item}
+                    value={typeof selected === "string" ? selected : ""}
+                    onChange={(nextVal) => {
+                      if (showResults) return;
+                      setAnswers((prev) => ({ ...prev, [index]: nextVal }));
+                      setCheckedWritten((prev) => ({ ...prev, [index]: false }));
+                      setCurrentIndex(index);
+                    }}
+                    showFeedback={showFeedback}
+                    canCheck={mode === "practice" && !showResults}
+                    onCheck={() => setCheckedWritten((prev) => ({ ...prev, [index]: true }))}
+                    disabled={showResults && mode === "test"}
+                  />
+                ) : (
+                  <>
+                    <div className="mt-4 space-y-2">
+                      {item.choices.map((choice, choiceIndex) => {
+                        const isSelected = selected === choiceIndex;
+                        let style = "border-[#e7e3ec] bg-white hover:border-[#cfc6f5]";
+                        if (showFeedback) {
+                          if (choiceIndex === item.correctIndex) style = "border-[#86efac] bg-[#f0fdf4]";
+                          else if (isSelected && !isCorrect) style = "border-[#fca5a5] bg-[#fef2f2]";
+                          else style = "border-[#f0ecf5] bg-white opacity-60";
+                        } else if (isSelected) {
+                          style = "border-[#9a88ec] bg-[#f4f1ff] ring-1 ring-[#d9d1fb]";
+                        }
+                        return (
+                          <button
+                            key={choiceIndex}
+                            type="button"
+                            disabled={showResults && mode === "test"}
+                            onClick={() => {
+                              if (showResults) return;
+                              setAnswers((prev) => ({ ...prev, [index]: choiceIndex }));
+                              setCurrentIndex(index);
+                            }}
+                            className={`flex w-full items-start gap-3 rounded-xl border px-3.5 py-3 text-left text-sm transition ${style} disabled:cursor-default`}
+                          >
+                            <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-lg bg-[#f5f2ff] text-[11px] font-black text-[#7259e8]">
+                              {String.fromCharCode(65 + choiceIndex)}
+                            </span>
+                            <span className="font-semibold text-[#2f2a3d]">{choice}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {showFeedback && (
+                      <div
+                        className={`mt-3 rounded-xl px-3.5 py-3 text-sm ${
+                          isCorrect ? "bg-[#f0fdf4] text-[#166534]" : "bg-[#fff7ed] text-[#9a3412]"
+                        }`}
+                      >
+                        <p className="font-extrabold">
+                          {isCorrect
+                            ? "Correct"
+                            : selected === undefined
+                              ? "Not answered"
+                              : `Incorrect — correct answer: ${item.choices[item.correctIndex]}`}
+                        </p>
+                        <p className="mt-1 leading-relaxed text-[#453f52]">{item.explanation}</p>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             );

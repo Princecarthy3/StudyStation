@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { validateStudyOutput, type QuizOutput } from "@/lib/study-lab-validation";
+import { isQuestionAnswered, isQuestionCorrect, validateStudyOutput, type QuizOutput } from "@/lib/study-lab-validation";
 
 export const runtime = "nodejs";
 
@@ -45,16 +45,20 @@ export async function POST(request: Request, context: RouteContext) {
   }
   const output = generation.output as QuizOutput;
   if (!Array.isArray(body.answers) || body.answers.length !== output.questions.length
-    || body.answers.some((answer, idx) => {
-      if (!Number.isInteger(answer)) return true;
-      const num = answer as number;
-      const maxChoiceIdx = (output.questions[idx]?.choices?.length ?? 4) - 1;
-      return num < 0 || num > Math.max(1, maxChoiceIdx);
-    })) {
+    || body.answers.some((answer, idx) => !isQuestionAnswered(answer as number | string | undefined, output.questions[idx]))) {
     return fail("Answer every question before saving your attempt.");
   }
-  const answers = body.answers as number[];
-  const score = output.questions.reduce((total, question, index) => total + Number(answers[index] === question.correctIndex), 0);
+  const answers = body.answers.map((answer, idx) => {
+    const question = output.questions[idx];
+    if (question?.type === "short_answer") {
+      return typeof answer === "string" ? answer.trim().slice(0, 4000) : "";
+    }
+    return Number(answer);
+  });
+  const score = output.questions.reduce(
+    (total, question, index) => total + Number(isQuestionCorrect(answers[index], question)),
+    0
+  );
 
   let admin;
   try {
@@ -77,6 +81,9 @@ export async function POST(request: Request, context: RouteContext) {
     options: question.choices,
     answerIndex: question.correctIndex,
     explanation: question.explanation,
+    ...(question.type ? { type: question.type } : {}),
+    ...(question.sampleAnswer ? { sampleAnswer: question.sampleAnswer } : {}),
+    ...(question.keyPoints?.length ? { keyPoints: question.keyPoints } : {}),
   }));
   let quizId = existingQuiz?.id;
   if (quizId) {

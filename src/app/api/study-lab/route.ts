@@ -36,12 +36,19 @@ function createPrompt(action: StudyLabAction, sourceTitle: string, sourceText: s
   count: number;
   question: string;
 }) {
+  const qType = request.questionType || "multiple_choice";
+  const quizSchema =
+    qType === "short_answer"
+      ? '{"title":"...","questions":[{"question":"...","type":"short_answer","sampleAnswer":"...","keyPoints":["...","...","..."],"explanation":"..."}]}'
+      : qType === "mixed"
+        ? '{"title":"...","questions":[{"question":"...","type":"multiple_choice|true_false|fill_in|short_answer","choices":["..."],"correctIndex":0,"sampleAnswer":"...","keyPoints":["..."],"explanation":"..."}]}'
+        : '{"title":"...","questions":[{"question":"...","type":"multiple_choice","choices":["...","...","...","..."],"correctIndex":2,"explanation":"..."}]}';
   const schemas: Record<StudyLabAction, string> = {
     summary: '{"title":"...","summary":"...","sections":[{"heading":"...","body":"..."}],"keyTerms":[{"term":"...","definition":"..."}],"revisionChecklist":["..."]}',
     explain: '{"title":"...","answer":"...","keyPoints":["..."]}',
     ask: '{"title":"...","answer":"...","keyPoints":["..."]}',
     flashcards: '{"cards":[{"front":"...","back":"..."}]}',
-    quiz: '{"title":"...","questions":[{"question":"...","type":"multiple_choice","choices":["...","...","...","..."],"correctIndex":2,"explanation":"..."}]}',
+    quiz: quizSchema,
     simplify: '{"title":"...","answer":"...","keyPoints":["..."]}',
   };
   const taskInstructions: Record<StudyLabAction, string> = {
@@ -59,47 +66,63 @@ CRITICAL RULES FOR FLASHCARDS:
 - "back": ONLY the direct, crisp factual answer or definition.
 - STRICT PROHIBITION: NEVER prefix the back with meta-labels like "Direct Answer:", "Connection to Source:", "Additional General Knowledge:", or citation labels. Provide ONLY the pure academic answer so the student gets an uncluttered revision card.`,
     quiz: (() => {
-      const qType = request.questionType || "multiple_choice";
+      const formatMode = request.questionType || "multiple_choice";
       let formatGuide = "";
-      if (qType === "true_false") {
+      let formatRules = "";
+      if (formatMode === "true_false") {
         formatGuide = `QUESTION FORMAT: TRUE / FALSE ONLY.
 - Every question must be a clear conceptual statement to be evaluated.
 - Every question must have EXACTLY 2 choices: ["True", "False"].
 - "correctIndex" must be 0 (if statement is True) or 1 (if statement is False).
 - Always include "type": "true_false".`;
-      } else if (qType === "fill_in") {
+      } else if (formatMode === "fill_in") {
         formatGuide = `QUESTION FORMAT: FILL-IN-THE-BLANKS ONLY.
 - Every question must contain a clear blank indicated with "_____" (5 underscores) representing an essential key term, concept, or formula.
 - Provide exactly 4 choices (candidate terms or phrases), where exactly one correctly fills the blank and the other 3 are plausible academic distractors.
 - "correctIndex" must point to the choice that correctly completes the blank (0-3).
 - Always include "type": "fill_in".`;
-      } else if (qType === "mixed") {
+      } else if (formatMode === "short_answer") {
+        formatGuide = `QUESTION FORMAT: SHORT ANSWER (WRITTEN RESPONSE) ONLY.
+- Students will type their own written answer in a text box (no multiple-choice options).
+- Vary the prompt types across definitions ("Define..."), concise explanations ("Explain why/how..."), comparisons/differences ("Differentiate between..."), mechanisms, and brief applications.
+- Always include "type": "short_answer".
+- Do NOT include "choices" or "correctIndex" for short-answer items (or set "choices": [] if needed).
+- Always include:
+  * "sampleAnswer": A clear, concise 1–3 sentence ideal student response.
+  * "keyPoints": An array of 2–4 crisp, essential terms or concepts that a correct student response should mention.
+  * "explanation": Clear context explaining why this answer is complete and how the concept works.`;
+      } else if (formatMode === "mixed") {
         formatGuide = `QUESTION FORMAT: BALANCED COMBINATION of:
-1. Multiple Choice ("type": "multiple_choice") with 4 choices (A, B, C, D).
+1. Multiple Choice ("type": "multiple_choice") with 4 choices (A, B, C, D) and correctIndex (0-3).
 2. True / False ("type": "true_false") with exactly 2 choices: ["True", "False"] (correctIndex 0 or 1).
-3. Fill-in-the-blanks ("type": "fill_in") with a "_____" blank and 4 candidate choices.
-Distribute the ${request.count} questions across these formats.`;
+3. Fill-in-the-blanks ("type": "fill_in") with a "_____" blank and 4 candidate choices and correctIndex (0-3).
+4. Short Answer ("type": "short_answer") asking for a brief definition, explanation, or difference, with "choices": [], "sampleAnswer", and "keyPoints" (2–4 essential points).
+Distribute the ${request.count} questions cleanly across these 4 formats.`;
       } else {
         formatGuide = `QUESTION FORMAT: MULTIPLE CHOICE (OBJECTIVES / OBJS) ONLY.
 - Every question must have exactly 4 choices (plain strings) and one correct answer via correctIndex (0-3).
 - Always include "type": "multiple_choice".`;
       }
 
+      if (formatMode !== "short_answer") {
+        formatRules = `
+- For objective/choice items, correctIndex is 0-based (0 = first choice, 1 = second, 2 = third, 3 = fourth). Never use 1-based numbering.
+- CRITICAL: Spread correct answers across A/B/C/D. Do NOT make every correctIndex 0. Roughly balance so each option is correct on a similar number of questions.
+- Place the true answer at the correctIndex position in choices; never put the real answer only in A unless that question's correctIndex is genuinely 0.`;
+      }
+
       return `Create exactly ${request.count} practice questions grounded in the source material.
 DIFFICULTY LEVEL: "${request.difficulty}":
 - introductory: foundational recall, definitions, basic facts, clear direct clues; avoid convoluted reasoning.
 - standard: typical university exam style; mix of conceptual recall, scenario application, and analytical reasoning.
-- advanced: deeper synthesis, edge cases, subtle distinctions, challenging analytical scenarios, and sophisticated academic distractors.
+- advanced: deeper synthesis, edge cases, subtle distinctions, challenging analytical scenarios, and deeper analytical prompts.
 
 ${formatGuide}
 
 RULES:
 - Return the full set of ${request.count} questions in one JSON object.
 - Ground every question and explanation in the lecture content.
-- Include a clear, informative explanation for why the correct answer is right and why the distractors are wrong.
-- correctIndex is 0-based (0 = first choice, 1 = second, 2 = third, 3 = fourth). Never use 1-based numbering.
-- CRITICAL: Spread correct answers across A/B/C/D. Do NOT make every correctIndex 0. Roughly balance so each option is correct on a similar number of questions.
-- Place the true answer at the correctIndex position in choices; never put the real answer only in A unless that question's correctIndex is genuinely 0.
+- Include a clear, informative explanation for every question.${formatRules}
 - Do not stop early or truncate the questions.`;
     })(),
     simplify: "Rewrite the requested material in simpler language without changing its meaning. Use your subject knowledge to clarify terminology, but do not add unsupported course-specific claims.",
@@ -196,9 +219,10 @@ export async function POST(request: Request) {
     return "standard";
   })();
   const rawQuestionType = typeof body.questionType === "string" ? body.questionType.trim().toLowerCase() : "multiple_choice";
-  const questionType: "multiple_choice" | "true_false" | "fill_in" | "mixed" = (() => {
+  const questionType: "multiple_choice" | "true_false" | "fill_in" | "short_answer" | "mixed" = (() => {
     if (["true_false", "true/false", "tf", "boolean"].includes(rawQuestionType)) return "true_false";
     if (["fill_in", "fill-in", "fill-ins", "fill_in_the_blank", "blank"].includes(rawQuestionType)) return "fill_in";
+    if (["short_answer", "short-answer", "shortanswer", "short", "written", "open_ended", "open-ended", "free_response"].includes(rawQuestionType)) return "short_answer";
     if (["mixed", "all", "any", "combination"].includes(rawQuestionType)) return "mixed";
     return "multiple_choice";
   })();
@@ -395,10 +419,14 @@ export async function POST(request: Request) {
   if (!validateStudyOutput(action, output) && action === "quiz") {
     try {
       const repairCount = count;
+      const repairSchema =
+        questionType === "short_answer"
+          ? 'Schema: {"title":"...","questions":[{"question":"...","type":"short_answer","sampleAnswer":"...","keyPoints":["...","..."],"explanation":"..."}]}'
+          : 'Schema: {"title":"...","questions":[{"question":"...","type":"multiple_choice","choices":["...","...","...","..."],"correctIndex":1,"explanation":"..."}]}';
       const repairPrompt = [
         "Return only valid JSON for a practice quiz. No markdown.",
         `Create exactly ${repairCount} practice questions in format "${questionType}" at ${difficulty} difficulty from this source.`,
-        'Schema: {"title":"...","questions":[{"question":"...","type":"multiple_choice","choices":["...","...","...","..."],"correctIndex":1,"explanation":"..."}]}',
+        repairSchema,
         `SOURCE TITLE: ${lecture.title}`,
         `SOURCE MATERIAL:\n${sourceText.slice(0, 15000)}`,
       ].join("\n\n");
