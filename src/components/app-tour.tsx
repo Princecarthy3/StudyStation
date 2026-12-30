@@ -15,7 +15,8 @@ export type TourStep = {
   view?: string;
 };
 
-const TOUR_STEPS: TourStep[] = [
+function buildTourSteps(videoEnabled: boolean): TourStep[] {
+  return [
   {
     id: "overview",
     target: "dashboard",
@@ -56,18 +57,18 @@ const TOUR_STEPS: TourStep[] = [
     target: "study-lab",
     view: "study-lab",
     title: "AI Study Lab",
-    body: isVideoGenerationEnabled()
+    body: videoEnabled
       ? "Generate flashcards, quizzes, or narrated HD AI video lessons from your lectures."
-      : "Generate flashcards and practice quizzes from your lectures. Video lessons are coming soon.",
+      : "Generate flashcards and practice quizzes from your lectures. Video lessons are in early access.",
   },
   {
     id: "video-studio",
     target: "video-studio",
     view: "video-studio",
     title: "Video Studio",
-    body: isVideoGenerationEnabled()
+    body: videoEnabled
       ? "Watch, replay, and download your generated study videos—saved for crisp, instant playback."
-      : "Coming soon — narrated lesson videos will play here once video generation launches.",
+      : "Early access — narrated lesson videos unlock here once an admin enables Video Studio for your account.",
   },
   {
     id: "groups",
@@ -90,7 +91,8 @@ const TOUR_STEPS: TourStep[] = [
     title: "Ask StudyStation",
     body: "Chat anytime with your 24/7 AI tutor grounded directly in your uploaded courses, lectures, and notes.",
   },
-];
+  ];
+}
 
 type Rect = { top: number; left: number; width: number; height: number };
 type SidebarBounds = { right: number; bottom: number } | null;
@@ -134,6 +136,7 @@ export function AppTour({
   userId,
   firstName,
   tourCompleted = false,
+  videoStudioEnabled = false,
   onNavigate,
   onOpenSidebar,
   onCloseSidebar,
@@ -142,10 +145,15 @@ export function AppTour({
   firstName?: string;
   /** From the server profile. False for new accounts. */
   tourCompleted?: boolean;
+  videoStudioEnabled?: boolean;
   onNavigate: (view: string) => void;
   onOpenSidebar?: () => void;
   onCloseSidebar?: () => void;
 }) {
+  const TOUR_STEPS = useMemo(
+    () => buildTourSteps(isVideoGenerationEnabled(videoStudioEnabled)),
+    [videoStudioEnabled]
+  );
   const [active, setActive] = useState(false);
   const [phase, setPhase] = useState<Phase>("welcome");
   const [stepIndex, setStepIndex] = useState(0);

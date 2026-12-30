@@ -111,10 +111,13 @@ async function fetchStudyLabData() {
 export function AiStudyLab({
   onNavigate,
   initialAction,
+  videoStudioEnabled = false,
 }: {
   onNavigate?: (view: "quizzes" | "flashcards" | "planner" | "notes" | "video-studio", videoId?: string) => void;
   initialAction?: LabAction | null;
+  videoStudioEnabled?: boolean;
 } = {}) {
+  const videoEnabled = isVideoGenerationEnabled(videoStudioEnabled);
   const [sources, setSources] = useState<LectureSource[]>([]);
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [selectedSource, setSelectedSource] = useState("");
@@ -356,8 +359,8 @@ export function AiStudyLab({
     setNotice("");
 
     if (action === "video") {
-      if (!isVideoGenerationEnabled()) {
-        setError("Video lesson generation is coming soon and currently inactive.");
+      if (!videoEnabled) {
+        setError("Video Studio is currently disabled for your account. Ask an admin to grant early access.");
         return;
       }
       if (videoSourceMode === "topic" && videoTopic.trim().length < 3) {
@@ -553,7 +556,7 @@ export function AiStudyLab({
                       <span>{actionLabels[item]}</span>
                       {item === "video" && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#eeeaff] px-2 py-0.5 text-[9px] font-black text-[#654cd8]">
-                          <Film className="size-2.5" /> {isVideoGenerationEnabled() ? "Video Studio" : "Coming soon"}
+                          <Film className="size-2.5" /> {videoEnabled ? "Video Studio" : "Coming soon"}
                         </span>
                       )}
                     </span>
@@ -565,17 +568,17 @@ export function AiStudyLab({
               </div>
 
               {action === "video" ? (
-                !isVideoGenerationEnabled() ? (
+                !videoEnabled ? (
                   <div className="mt-5 rounded-2xl border border-[#e4ddfa] bg-gradient-to-br from-[#faf8ff] via-white to-[#f3efff] p-6 text-center space-y-3">
                     <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-[#eeeaff] text-[#7259e8]">
                       <Film className="size-6" />
                     </div>
                     <div className="inline-flex items-center gap-1.5 rounded-full bg-[#eeeaff] px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-[#5e47c4]">
-                      Coming soon · Inactive
+                      Early Access · Disabled by Default
                     </div>
-                    <h3 className="text-base font-black text-[#17132d]">Video lesson generation is coming soon</h3>
+                    <h3 className="text-base font-black text-[#17132d]">Video lesson generation is invite-only</h3>
                     <p className="mx-auto max-w-md text-xs leading-5 text-[#6f687c]">
-                      Narrated AI video lessons are temporarily paused while we finalize cloud rendering. Flashcards and practice quizzes remain fully active.
+                      Narrated AI video lessons are currently rolled out selectively. Ask an admin to enable Video Studio for your account if you would like to try it out.
                     </p>
                     <button
                       type="button"
@@ -583,7 +586,7 @@ export function AiStudyLab({
                       className="inline-flex h-10 cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-[#7259e8]/45 px-5 text-xs font-black text-white"
                     >
                       <Film className="size-4" />
-                      Generate Video Lesson (Coming Soon)
+                      Video Studio Access Required
                     </button>
                   </div>
                 ) : (

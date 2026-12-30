@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { synthesizeGeminiNarratorPreview } from "@/lib/video-tts";
 import { isGeminiNarratorVoice } from "@/lib/video-narrator-voices";
+import { isUserVideoStudioEnabled } from "@/lib/video-studio-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +20,10 @@ export async function POST(request: Request) {
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error || !user) {
     return NextResponse.json({ error: "Sign in to preview narrator voices." }, { status: 401 });
+  }
+
+  if (!(await isUserVideoStudioEnabled(user.id, user.app_metadata))) {
+    return NextResponse.json({ error: "Video Studio is currently disabled for your account." }, { status: 403 });
   }
 
   let voice: unknown;

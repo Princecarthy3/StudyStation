@@ -52,27 +52,37 @@ async function ProtectedWorkspace() {
     avatar_url: string | null;
     onboarding_complete: boolean | null;
     workspace_tour_completed?: boolean | null;
+    video_studio_enabled?: boolean | null;
   } | null = null;
 
   {
-    const withTour = await supabase
+    const withAll = await supabase
       .from("profiles")
-      .select("full_name, programme, university, current_semester, timezone, avatar_url, onboarding_complete, workspace_tour_completed")
+      .select("full_name, programme, university, current_semester, timezone, avatar_url, onboarding_complete, workspace_tour_completed, video_studio_enabled")
       .eq("id", user.id)
       .maybeSingle();
 
-    if (withTour.error) {
-      const withoutTour = await supabase
+    if (withAll.error) {
+      const withTour = await supabase
         .from("profiles")
-        .select("full_name, programme, university, current_semester, timezone, avatar_url, onboarding_complete")
+        .select("full_name, programme, university, current_semester, timezone, avatar_url, onboarding_complete, workspace_tour_completed")
         .eq("id", user.id)
         .maybeSingle();
-      if (withoutTour.error) {
-        return <SetupState message="Your profile database is not ready. Apply the Stage 4 and Stage 5 migrations to your Supabase project, then reload." />;
+      if (withTour.error) {
+        const baseProfile = await supabase
+          .from("profiles")
+          .select("full_name, programme, university, current_semester, timezone, avatar_url, onboarding_complete")
+          .eq("id", user.id)
+          .maybeSingle();
+        if (baseProfile.error) {
+          return <SetupState message="Your profile database is not ready. Apply the Stage 4 and Stage 5 migrations to your Supabase project, then reload." />;
+        }
+        profile = baseProfile.data;
+      } else {
+        profile = withTour.data;
       }
-      profile = withoutTour.data;
     } else {
-      profile = withTour.data;
+      profile = withAll.data;
     }
   }
 
@@ -308,6 +318,11 @@ async function ProtectedWorkspace() {
 
   // If the tour column is not migrated yet, treat as incomplete so the tour still runs.
   const workspaceTourCompleted = Boolean((profile as { workspace_tour_completed?: boolean | null }).workspace_tour_completed);
+  const authVideoFlag = (user.app_metadata as { video_studio_enabled?: unknown } | undefined)?.video_studio_enabled;
+  const videoStudioEnabled =
+    typeof authVideoFlag === "boolean"
+      ? authVideoFlag
+      : Boolean((profile as { video_studio_enabled?: boolean | null }).video_studio_enabled);
   const isAdmin = Boolean(await getAdminSession());
 
   return <AppShell profile={{
@@ -321,6 +336,7 @@ async function ProtectedWorkspace() {
     avatarUrl,
     avatarPath,
     workspaceTourCompleted,
+    videoStudioEnabled,
     isAdmin,
   }} dashboardData={dashboardData} plannerData={plannerData} />;
 }

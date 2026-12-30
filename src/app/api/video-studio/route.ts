@@ -20,10 +20,10 @@ import {
   dispatchVideoRenderJob,
   ensureVideoStudioBucket,
   getVideoStorageMode,
+  isUserVideoStudioEnabled,
   serializeVideoGeneration,
   type VideoGenerationRow,
 } from "@/lib/video-studio-server";
-import { isVideoGenerationEnabled } from "@/lib/video-feature";
 import { canDispatchVideoJob } from "@/lib/video-worker-finalization";
 
 export const runtime = "nodejs";
@@ -110,7 +110,10 @@ export async function GET() {
   }
 
   const rows = (videosResult.data ?? []) as VideoGenerationRow[];
-  const videos = await Promise.all(rows.map((row) => serializeVideoGeneration(row, supabase)));
+  const [videos, videoStudioEnabled] = await Promise.all([
+    Promise.all(rows.map((row) => serializeVideoGeneration(row, supabase))),
+    isUserVideoStudioEnabled(user.id, user.app_metadata),
+  ]);
   const ttsConfig = getVideoTtsConfig();
 
   return NextResponse.json(
@@ -123,6 +126,7 @@ export async function GET() {
         ttsProvider: ttsConfig.provider,
         remoteWorkerConfigured: Boolean(process.env.VIDEO_WORKER_URL?.trim()),
         storageMode: getVideoStorageMode(),
+        videoStudioEnabled,
       },
     },
     { headers: { "Cache-Control": "private, no-store" } }
@@ -130,12 +134,6 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (!isVideoGenerationEnabled()) {
-    return NextResponse.json(
-      { error: "Video lesson generation is coming soon and currently inactive." },
-      { status: 503 }
-    );
-  }
   let supabase;
   try {
     supabase = await createClient();
@@ -152,6 +150,17 @@ export async function POST(request: Request) {
   } = await supabase.auth.getUser();
   if (authError || !user) {
     return NextResponse.json({ error: "Sign in to generate educational videos." }, { status: 401 });
+  }
+
+  const allowed = await isUserVideoStudioEnabled(user.id, user.app_metadata);
+  if (!allowed) {
+    return NextResponse.json(
+      {
+        error: "Video Studio is currently disabled for your account. Ask an admin to grant you early access.",
+        accessRequired: true,
+      },
+      { status: 403 }
+    );
   }
 
   let admin;

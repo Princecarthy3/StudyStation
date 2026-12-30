@@ -1,7 +1,11 @@
 /**
- * Controls whether Video Studio lesson generation is active in the UI & API.
- * Defaults to false ("Coming soon") until NEXT_PUBLIC_VIDEO_GENERATION_ENABLED="true" is set.
+ * Controls whether Video Studio lesson generation is active for a given user.
+ * Disabled by default for every user until an admin grants access on their profile,
+ * unless explicitly disabled globally via NEXT_PUBLIC_VIDEO_GENERATION_ENABLED="false".
  */
-export function isVideoGenerationEnabled(): boolean {
-  return process.env.NEXT_PUBLIC_VIDEO_GENERATION_ENABLED === "true";
+export function isVideoGenerationEnabled(userAccessEnabled?: boolean | null): boolean {
+  if (process.env.NEXT_PUBLIC_VIDEO_GENERATION_ENABLED === "false") {
+    return false;
+  }
+  return Boolean(userAccessEnabled);
 }

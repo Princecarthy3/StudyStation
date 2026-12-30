@@ -9,6 +9,8 @@ import { getVideoStorageProvider, type VideoStorageProvider } from "@/lib/video-
 import { isFilebaseStoragePath } from "@/lib/filebase";
 import { isR2StoragePath } from "@/lib/r2";
 import { dispatchGitHubVideoJob } from "@/lib/github-video-worker-dispatch";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isVideoGenerationEnabled } from "@/lib/video-feature";
 
 export const VIDEO_BUCKET = "video-studio";
 export const MAX_VIDEO_DOCUMENT_BYTES = 25 * 1024 * 1024;
@@ -310,5 +312,50 @@ export async function dispatchVideoRenderJob(jobId: string): Promise<void> {
     console.warn(
       `[VideoStudio] Auto-spawn worker skipped: ${err instanceof Error ? err.message : String(err)}`
     );
+  }
+}
+
+/**
+ * Checks whether a specific user has been granted Video Studio access.
+ * Checks Supabase Auth admin-only app_metadata (always available) and profiles.video_studio_enabled.
+ * Defaults to false if absent.
+ */
+export async function isUserVideoStudioEnabled(
+  userId: string,
+  appMetadata?: Record<string, unknown> | null
+): Promise<boolean> {
+  if (process.env.NEXT_PUBLIC_VIDEO_GENERATION_ENABLED === "false") {
+    return false;
+  }
+
+  try {
+    const admin = createAdminClient();
+    let meta = appMetadata;
+    if (!meta || typeof meta.video_studio_enabled !== "boolean") {
+      const { data: authData } = await admin.auth.admin.getUserById(userId);
+      meta = (authData?.user?.app_metadata as Record<string, unknown> | undefined) ?? null;
+    }
+
+    if (typeof meta?.video_studio_enabled === "boolean") {
+      return isVideoGenerationEnabled(meta.video_studio_enabled);
+    }
+
+    const { data, error } = await admin
+      .from("profiles")
+      .select("video_studio_enabled")
+      .eq("id", userId)
+      .maybeSingle();
+
+    if (error) {
+      return false;
+    }
+
+    return isVideoGenerationEnabled(
+      Boolean((data as { video_studio_enabled?: boolean | null } | null)?.video_studio_enabled)
+    );
+  } catch {
+    return typeof appMetadata?.video_studio_enabled === "boolean"
+      ? isVideoGenerationEnabled(appMetadata.video_studio_enabled)
+      : false;
   }
 }

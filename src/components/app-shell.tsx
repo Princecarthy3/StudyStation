@@ -357,6 +357,7 @@ export function AppShell({
     avatarUrl: string | null;
     avatarPath: string;
     workspaceTourCompleted?: boolean;
+    videoStudioEnabled?: boolean;
     isAdmin?: boolean;
   };
   dashboardData: Stage6DashboardData;
@@ -370,9 +371,13 @@ export function AppShell({
   const [sourceTab, setSourceTab] = useState<SourceTab>("record");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [liveDashboard, setLiveDashboard] = useState(dashboardData);
+  const [videoStudioEnabled, setVideoStudioEnabled] = useState(Boolean(profile.videoStudioEnabled));
   useEffect(() => {
     setLiveDashboard(dashboardData);
   }, [dashboardData]);
+  useEffect(() => {
+    setVideoStudioEnabled(Boolean(profile.videoStudioEnabled));
+  }, [profile.videoStudioEnabled]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const notifiedIds = useRef<Set<string> | null>(null);
@@ -1436,7 +1441,7 @@ export function AppShell({
               >
                 <item.icon className={`size-[17px] ${view === item.id ? "text-[#a794ff]" : ""}`} />
                 {item.label}
-                {item.id === "video-studio" && !isVideoGenerationEnabled() && (
+                {item.id === "video-studio" && !isVideoGenerationEnabled(videoStudioEnabled) && (
                   <span className="ml-auto rounded-full bg-[#7259e8]/35 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wide text-[#d4cbff]">
                     Soon
                   </span>
@@ -1737,6 +1742,7 @@ export function AppShell({
             <div key="view-study-lab" className="view-stage-enter">
               <AiStudyLab
                 initialAction={studyLabInitialAction}
+                videoStudioEnabled={videoStudioEnabled}
                 onNavigate={(v, videoId) => {
                   setStudyLabInitialAction(null);
                   if (videoId) setVideoStudioFocusId(videoId);
@@ -1750,6 +1756,8 @@ export function AppShell({
             <div key="view-video-studio" className="view-stage-enter">
               <VideoStudio
                 initialVideoId={videoStudioFocusId}
+                videoStudioEnabled={videoStudioEnabled}
+                onAccessChange={setVideoStudioEnabled}
                 onCreateInStudyLab={() => {
                   setStudyLabInitialAction("video");
                   navigate("study-lab");
@@ -1939,6 +1947,7 @@ export function AppShell({
         userId={profile.id}
         firstName={firstName}
         tourCompleted={Boolean(profile.workspaceTourCompleted)}
+        videoStudioEnabled={videoStudioEnabled}
         onNavigate={(next) => {
           setView(next as View);
           setSelectedCourseId(null);

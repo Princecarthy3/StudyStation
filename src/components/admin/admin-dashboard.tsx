@@ -139,6 +139,7 @@ type Student = {
   countryName: string;
   onboardingComplete: boolean;
   workspaceTourCompleted: boolean;
+  videoStudioEnabled?: boolean;
   lecturesCount: number;
   videosCount?: number;
   completedVideosCount?: number;
@@ -308,6 +309,8 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
   // Search & Filter states
   const [studentSearch, setStudentSearch] = useState("");
   const [studentFilter, setStudentFilter] = useState("all");
+  const [videoEnabledCount, setVideoEnabledCount] = useState(0);
+  const [togglingVideoUserId, setTogglingVideoUserId] = useState<string | null>(null);
   const [lectureSearch, setLectureSearch] = useState("");
   const [lectureStatusFilter, setLectureStatusFilter] = useState("all");
   const [lectureSourceFilter, setLectureSourceFilter] = useState("all");
@@ -360,6 +363,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
       const res = await fetch(`/api/admin/users?${params.toString()}`);
       const data = await res.json();
       if (data.users) setStudents(data.users);
+      if (typeof data.videoEnabledCount === "number") setVideoEnabledCount(data.videoEnabledCount);
     } catch (err) {
       console.error("Students error", err);
     }
@@ -412,6 +416,52 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
       showToast("Could not load user video generations.", "error");
     } finally {
       setLoadingStudentVideos(false);
+    }
+  };
+
+  const handleToggleStudentVideoAccess = async (student: Student) => {
+    const nextEnabled = !student.videoStudioEnabled;
+    setTogglingVideoUserId(student.id);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: student.id,
+          videoStudioEnabled: nextEnabled,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        success?: boolean;
+        error?: string;
+        videoStudioEnabled?: boolean;
+      } | null;
+
+      if (!res.ok || !data?.success) {
+        showToast(data?.error || "Could not update Video Studio access.", "error");
+        return;
+      }
+
+      setStudents((prev) =>
+        prev
+          .map((item) =>
+            item.id === student.id ? { ...item, videoStudioEnabled: nextEnabled } : item
+          )
+          .filter((item) => (studentFilter === "video-enabled" ? item.videoStudioEnabled : true))
+      );
+      setInspectStudentVideos((prev) =>
+        prev && prev.id === student.id ? { ...prev, videoStudioEnabled: nextEnabled } : prev
+      );
+      setVideoEnabledCount((prev) => Math.max(0, prev + (nextEnabled ? 1 : -1)));
+      showToast(
+        nextEnabled
+          ? `Video Studio enabled for ${student.fullName}.`
+          : `Video Studio disabled for ${student.fullName}.`
+      );
+    } catch {
+      showToast("Network error while updating Video Studio access.", "error");
+    } finally {
+      setTogglingVideoUserId(null);
     }
   };
 
@@ -689,7 +739,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
 
   // Export CSV helpers
   const exportStudentsCsv = () => {
-    const headers = ["ID", "Full Name", "Email", "University", "Country", "Lectures", "Onboarded", "Created At"];
+    const headers = ["ID", "Full Name", "Email", "University", "Country", "Lectures", "Video Studio Enabled", "Onboarded", "Created At"];
     const rows = students.map((s) => [
       s.id,
       `"${s.fullName.replace(/"/g, '""')}"`,
@@ -697,6 +747,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
       `"${s.university.replace(/"/g, '""')}"`,
       `"${s.countryName.replace(/"/g, '""')}"`,
       s.lecturesCount,
+      s.videoStudioEnabled ? "Yes" : "No",
       s.onboardingComplete ? "Yes" : "No",
       s.createdAt,
     ]);
@@ -1194,7 +1245,9 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h1 className="text-xl font-bold text-white tracking-tight">Student Accounts & Profiles</h1>
-                  <p className="text-xs text-slate-400 mt-1">Total {students.length} registered students across all campuses</p>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Total {students.length} registered students · {videoEnabledCount} with Video Studio enabled
+                  </p>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -1219,18 +1272,23 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                     className="w-full bg-[#101422] border border-white/10 rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
-                <div className="flex items-center gap-2">
-                  {["all", "onboarded", "pending"].map((f) => (
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { id: "all", label: "All" },
+                    { id: "onboarded", label: "Onboarded" },
+                    { id: "pending", label: "Pending" },
+                    { id: "video-enabled", label: "Video Enabled" },
+                  ].map((f) => (
                     <button
-                      key={f}
-                      onClick={() => setStudentFilter(f)}
-                      className={`px-3 py-2 rounded-xl text-xs font-medium capitalize transition-all cursor-pointer ${
-                        studentFilter === f
+                      key={f.id}
+                      onClick={() => setStudentFilter(f.id)}
+                      className={`px-3 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                        studentFilter === f.id
                           ? "bg-indigo-500 text-white shadow-md shadow-indigo-500/20"
                           : "bg-white/[0.04] text-slate-400 hover:text-white border border-white/10"
                       }`}
                     >
-                      {f}
+                      {f.label}
                     </button>
                   ))}
                 </div>
@@ -1247,6 +1305,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                         <th className="py-3 px-4">University & Country</th>
                         <th className="py-3 px-4">Lectures</th>
                         <th className="py-3 px-4">Videos</th>
+                        <th className="py-3 px-4">Video Access</th>
                         <th className="py-3 px-4">Status</th>
                         <th className="py-3 px-4">Registered</th>
                         <th className="py-3 px-4 text-right">Actions</th>
@@ -1284,6 +1343,36 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                             >
                               <Film className="w-3 h-3" />
                               <span>{student.videosCount ?? 0}</span>
+                            </button>
+                          </td>
+                          <td className="py-3 px-4">
+                            <button
+                              type="button"
+                              disabled={togglingVideoUserId === student.id}
+                              onClick={() => void handleToggleStudentVideoAccess(student)}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all cursor-pointer disabled:opacity-50 ${
+                                student.videoStudioEnabled
+                                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25"
+                                  : "bg-white/[0.04] text-slate-400 border-white/10 hover:text-white hover:bg-white/[0.08]"
+                              }`}
+                              title={
+                                student.videoStudioEnabled
+                                  ? "Click to disable Video Studio for this student"
+                                  : "Click to enable Video Studio for this student"
+                              }
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  student.videoStudioEnabled ? "bg-emerald-400" : "bg-slate-500"
+                                }`}
+                              />
+                              <span>
+                                {togglingVideoUserId === student.id
+                                  ? "Saving..."
+                                  : student.videoStudioEnabled
+                                    ? "Enabled"
+                                    : "Disabled"}
+                              </span>
                             </button>
                           </td>
                           <td className="py-3 px-4">
@@ -2345,14 +2434,32 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                   {inspectStudentVideos.email} · {studentVideos.length} video lesson{studentVideos.length === 1 ? "" : "s"}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setInspectStudentVideos(null)}
-                className="p-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-slate-400 hover:text-white cursor-pointer"
-                aria-label="Close"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={togglingVideoUserId === inspectStudentVideos.id}
+                  onClick={() => void handleToggleStudentVideoAccess(inspectStudentVideos)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer disabled:opacity-50 ${
+                    inspectStudentVideos.videoStudioEnabled
+                      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25"
+                      : "bg-indigo-500/15 text-indigo-200 border-indigo-500/35 hover:bg-indigo-500/25"
+                  }`}
+                >
+                  {togglingVideoUserId === inspectStudentVideos.id
+                    ? "Saving..."
+                    : inspectStudentVideos.videoStudioEnabled
+                      ? "Disable Video Studio"
+                      : "Enable Video Studio"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectStudentVideos(null)}
+                  className="p-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-slate-400 hover:text-white cursor-pointer"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
