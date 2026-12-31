@@ -1641,20 +1641,6 @@ export function AiStudyLab({
                                 <button
                                   type="button"
                                   role="menuitem"
-                                  onClick={() => {
-                                    setOpenMenuKey(null);
-                                    selectGeneration(entry.generation);
-                                    setEditedOutput(entry.generation?.output ? JSON.stringify(entry.generation.output, null, 2) : "");
-                                    setEditing(true);
-                                    setReadyModalOpen(true);
-                                  }}
-                                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-[#17132d] hover:bg-[#f5f2ff]"
-                                >
-                                  <Save className="size-3.5 text-[#7d7789]" /> Edit JSON
-                                </button>
-                                <button
-                                  type="button"
-                                  role="menuitem"
                                   disabled={saving}
                                   onClick={() => {
                                     setOpenMenuKey(null);
