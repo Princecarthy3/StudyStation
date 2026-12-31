@@ -63,7 +63,7 @@ export function WhatsAppFeedbackSection({
   }
 
   return (
-    <section className="profile-panel rounded-[24px] border border-[#e9e5ef] bg-white p-5 sm:p-7 shadow-sm">
+    <section className="settings-group rounded-[18px] p-4 sm:p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[#f0edf4] pb-5">
         <div className="flex items-start gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">

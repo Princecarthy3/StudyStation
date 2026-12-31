@@ -83,26 +83,26 @@ type SnowFlakeSpec = {
 };
 
 // Deterministic snowflake table to avoid Math.random() calls during render
-const HERO_FLAKES: SnowFlakeSpec[] = Array.from({ length: 28 }, (_, i) => ({
+const HERO_FLAKES: SnowFlakeSpec[] = Array.from({ length: 42 }, (_, i) => ({
   id: i,
   leftPct: ((i * 37 + 11) % 98) + 1,
-  sizePx: 6 + ((i * 5) % 11),
-  durationSec: 8.5 + ((i * 1.7) % 8),
-  delaySec: -((i * 1.35) % 12),
-  driftPx: ((i % 2 === 0 ? 1 : -1) * (14 + ((i * 7) % 24))),
-  opacity: 0.45 + ((i % 5) * 0.1),
-  crystalline: i % 3 === 0,
+  sizePx: 8 + ((i * 5) % 14),
+  durationSec: 9 + ((i * 1.7) % 10),
+  delaySec: -((i * 1.35) % 14),
+  driftPx: ((i % 2 === 0 ? 1 : -1) * (16 + ((i * 7) % 30))),
+  opacity: 0.5 + ((i % 5) * 0.1),
+  crystalline: true,
 }));
 
-const APP_FLAKES: SnowFlakeSpec[] = Array.from({ length: 16 }, (_, i) => ({
+const APP_FLAKES: SnowFlakeSpec[] = Array.from({ length: 36 }, (_, i) => ({
   id: i,
-  leftPct: ((i * 43 + 7) % 96) + 2,
-  sizePx: 5 + ((i * 3) % 8),
-  durationSec: 11 + ((i * 1.9) % 9),
-  delaySec: -((i * 1.8) % 14),
-  driftPx: ((i % 2 === 0 ? 1 : -1) * (10 + ((i * 5) % 18))),
-  opacity: 0.3 + ((i % 4) * 0.09),
-  crystalline: i % 4 === 0,
+  leftPct: ((i * 29 + 5) % 97) + 1.5,
+  sizePx: 8 + ((i * 4) % 14),
+  durationSec: 10 + ((i * 1.6) % 12),
+  delaySec: -((i * 1.4) % 16),
+  driftPx: ((i % 2 === 0 ? 1 : -1) * (18 + ((i * 6) % 28))),
+  opacity: 0.45 + ((i % 5) * 0.1),
+  crystalline: true,
 }));
 
 const BULB_PALETTE = [
@@ -153,9 +153,24 @@ export function ChristmasSnowfall({
           }}
         >
           {flake.crystalline ? (
-            <svg viewBox="0 0 24 24" className="h-full w-full text-sky-300/95 drop-shadow-[0_0_5px_rgba(186,230,253,0.8)]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
-              <path d="M12 2v20M4.93 6.5l14.14 11M19.07 6.5L4.93 17.5" />
-              <path d="M10 4l2 2 2-2M10 20l2-2 2 2M5.5 9.2l2-.6.6-2M18.5 14.8l-2 .6-.6 2" />
+            <svg
+              viewBox="0 0 24 24"
+              className="christmas-flake-svg h-full w-full"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.55"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 2v20" />
+              <path d="M4.2 7.2l15.6 9.6" />
+              <path d="M19.8 7.2L4.2 16.8" />
+              <path d="M12 2l-1.6 2.4M12 2l1.6 2.4" />
+              <path d="M12 22l-1.6-2.4M12 22l1.6-2.4" />
+              <path d="M4.2 7.2l2.5.2M4.2 7.2l1.1 2.3" />
+              <path d="M19.8 7.2l-2.5.2M19.8 7.2l-1.1 2.3" />
+              <path d="M4.2 16.8l2.5-.2M4.2 16.8l1.1-2.3" />
+              <path d="M19.8 16.8l-2.5-.2M19.8 16.8l-1.1-2.3" />
             </svg>
           ) : (
             <span className="block h-full w-full rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.95),0_0_12px_rgba(186,230,253,0.55)]" />

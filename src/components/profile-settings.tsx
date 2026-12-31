@@ -11,6 +11,7 @@ import {
   Check,
   ChevronRight,
   Download,
+  FileText,
   LoaderCircle,
   LogOut,
   Mail,
@@ -681,18 +682,27 @@ export function ProfileSettings({
   if (section === "feedback") {
     return (
       <SectionShell title="Feedback & review" onBack={backToHub}>
+        <p className="settings-help text-[13px] leading-5">
+          Share how StudyStation is working for you, or message the team on WhatsApp with a ready-made template.
+        </p>
+
         <SettingsGroup>
           <SettingsRow
             icon={<Star className="size-4" />}
             tone="amber"
-            title="Share a StudyStation review"
-            subtitle="Help other students discover the app"
+            title="Leave a public review"
+            subtitle="Shown on the StudyStation landing page"
             onClick={() => setReviewModalOpen(true)}
           />
         </SettingsGroup>
-        <div className="mt-4">
+
+        <div className="mt-5 space-y-2">
+          <p className="px-1 text-[10px] font-black uppercase tracking-[.14em] text-[#8a8494]">
+            Message on WhatsApp
+          </p>
           <WhatsAppFeedbackSection studentName={profile.fullName} university={profile.university} />
         </div>
+
         {reviewModalOpen && <ReviewModal onClose={() => setReviewModalOpen(false)} />}
       </SectionShell>
     );
@@ -960,6 +970,29 @@ export function ProfileSettings({
           subtitle="WhatsApp or email the StudyStation team"
           onClick={() => setSection("support")}
         />
+        <a href="/privacy" className="settings-row settings-row-clickable flex w-full items-center gap-3 px-3.5 py-3 text-left no-underline">
+          <span className="settings-icon settings-icon-neutral grid size-9 shrink-0 place-items-center rounded-[11px]">
+            <Shield className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="settings-row-title block text-[14px] font-semibold">Privacy Policy</span>
+            <span className="settings-row-sub mt-0.5 block text-[11px]">How we handle your data</span>
+          </span>
+          <ChevronRight className="settings-chevron size-4 shrink-0" />
+        </a>
+        <a href="/terms" className="settings-row settings-row-clickable flex w-full items-center gap-3 px-3.5 py-3 text-left no-underline">
+          <span className="settings-icon settings-icon-neutral grid size-9 shrink-0 place-items-center rounded-[11px]">
+            <FileText className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="settings-row-title block text-[14px] font-semibold">Terms of Service</span>
+            <span className="settings-row-sub mt-0.5 block text-[11px]">Rules for using StudyStation</span>
+          </span>
+          <ChevronRight className="settings-chevron size-4 shrink-0" />
+        </a>
+      </SettingsGroup>
+
+      <SettingsGroup>
         <SettingsRow
           icon={<LogOut className="size-4" />}
           tone="neutral"
