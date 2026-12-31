@@ -13,6 +13,8 @@ import {
   Download,
   LoaderCircle,
   LogOut,
+  Mail,
+  MessageCircle,
   Monitor,
   Moon,
   Shield,
@@ -54,6 +56,7 @@ type SectionId =
   | "install"
   | "windows"
   | "feedback"
+  | "support"
   | "account";
 
 const maxAvatarSize = 5 * 1024 * 1024;
@@ -65,8 +68,7 @@ const avatarTypes: Record<string, string> = {
 
 function SettingsRow({
   icon,
-  iconBg,
-  iconColor,
+  tone = "neutral",
   title,
   subtitle,
   trailing,
@@ -74,8 +76,7 @@ function SettingsRow({
   danger,
 }: {
   icon: ReactNode;
-  iconBg: string;
-  iconColor: string;
+  tone?: "neutral" | "purple" | "blue" | "green" | "amber" | "rose" | "indigo";
   title: string;
   subtitle?: string;
   trailing?: ReactNode;
@@ -87,27 +88,27 @@ function SettingsRow({
     <Comp
       type={onClick ? "button" : undefined}
       onClick={onClick}
-      className={`flex w-full items-center gap-3 px-3.5 py-3 text-left transition ${
-        onClick ? "hover:bg-[#f7f5fc] active:bg-[#f0edf8]" : ""
+      className={`settings-row flex w-full items-center gap-3 px-3.5 py-3 text-left transition ${
+        onClick ? "settings-row-clickable" : ""
       }`}
     >
-      <span className={`grid size-9 shrink-0 place-items-center rounded-[11px] ${iconBg} ${iconColor}`}>
+      <span className={`settings-icon settings-icon-${tone} grid size-9 shrink-0 place-items-center rounded-[11px]`}>
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className={`block text-[14px] font-semibold ${danger ? "text-[#a44e48]" : "text-[#1c1830]"}`}>
+        <span className={`block text-[14px] font-semibold ${danger ? "text-[#a44e48]" : "settings-row-title"}`}>
           {title}
         </span>
-        {subtitle ? <span className="mt-0.5 block truncate text-[11px] text-[#8a8494]">{subtitle}</span> : null}
+        {subtitle ? <span className="settings-row-sub mt-0.5 block truncate text-[11px]">{subtitle}</span> : null}
       </span>
-      {trailing ?? (onClick ? <ChevronRight className="size-4 shrink-0 text-[#b0a9bc]" /> : null)}
+      {trailing ?? (onClick ? <ChevronRight className="settings-chevron size-4 shrink-0" /> : null)}
     </Comp>
   );
 }
 
 function SettingsGroup({ children }: { children: ReactNode }) {
   return (
-    <div className="overflow-hidden rounded-[18px] border border-[#ebe7f2] bg-white divide-y divide-[#f0edf5]">
+    <div className="settings-group overflow-hidden rounded-[18px] divide-y">
       {children}
     </div>
   );
@@ -129,7 +130,7 @@ function SectionShell({
           type="button"
           onClick={onBack}
           aria-label="Back to settings"
-          className="grid size-9 place-items-center rounded-xl border border-[#e8e4ef] bg-white text-[#4e485b] shadow-sm transition hover:bg-[#f7f5fc]"
+          className="settings-back-btn grid size-9 place-items-center rounded-xl shadow-sm transition"
         >
           <ArrowLeft className="size-4" />
         </button>
@@ -382,7 +383,7 @@ export function ProfileSettings({
               {message}
             </p>
           )}
-          <div className="rounded-[18px] border border-[#ebe7f2] bg-white p-4">
+          <div className="settings-group rounded-[18px] p-4">
             <label className="block text-xs font-bold text-[#625b6d]">
               {meta.label}
               <input
@@ -473,7 +474,7 @@ export function ProfileSettings({
             type="button"
             onClick={backToHub}
             aria-label="Back to settings"
-            className="grid size-9 place-items-center rounded-xl border border-[#e8e4ef] bg-white text-[#4e485b] shadow-sm transition hover:bg-[#f7f5fc]"
+            className="settings-back-btn grid size-9 place-items-center rounded-xl shadow-sm transition"
           >
             <ArrowLeft className="size-4" />
           </button>
@@ -549,7 +550,7 @@ export function ProfileSettings({
         </div>
 
         {/* Field rows */}
-        <div className="overflow-hidden rounded-[16px] border border-[#ebe7f2] bg-white divide-y divide-[#f0edf5]">
+        <div className="settings-group overflow-hidden rounded-[16px] divide-y">
           {rows.map((row) => {
             const clickable = Boolean(row.onClick);
             const Comp = clickable ? "button" : "div";
@@ -562,7 +563,7 @@ export function ProfileSettings({
                   clickable ? "hover:bg-[#f7f5fc] active:bg-[#f0edf8]" : ""
                 }`}
               >
-                <span className="w-[100px] shrink-0 text-[14px] font-semibold text-[#1c1830]">
+                <span className="w-[100px] shrink-0 settings-row-title text-[14px] font-semibold">
                   {row.label}
                 </span>
                 <span
@@ -578,12 +579,12 @@ export function ProfileSettings({
           })}
         </div>
 
-        <div className="mt-4 overflow-hidden rounded-[16px] border border-[#ebe7f2] bg-white">
+        <div className="settings-group mt-4 overflow-hidden rounded-[16px]">
           <a
             href="/auth/forgot-password"
             className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-[#f7f5fc]"
           >
-            <span className="flex-1 text-[14px] font-semibold text-[#1c1830]">Change password</span>
+            <span className="flex-1 settings-row-title text-[14px] font-semibold">Change password</span>
             <ChevronRight className="size-4 shrink-0 text-[#b0a9bc]" />
           </a>
         </div>
@@ -609,8 +610,7 @@ export function ProfileSettings({
             <SettingsRow
               key={value}
               icon={<Icon className="size-4" />}
-              iconBg={theme === value ? "bg-[#f3f0ff]" : "bg-[#f4f2f8]"}
-              iconColor={theme === value ? "text-[#624bc7]" : "text-[#6b6578]"}
+              tone="purple"
               title={label}
               subtitle={
                 value === "system"
@@ -645,14 +645,14 @@ export function ProfileSettings({
   if (section === "install") {
     return (
       <SectionShell title="Install app" onBack={backToHub}>
-        <section className="rounded-[18px] border border-[#ebe7f2] bg-white p-5">
+        <section className="settings-group rounded-[18px] p-5">
           <div className="flex items-start gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#f3f0ff] text-[#7259e8]">
               <Smartphone className="size-4" />
             </span>
             <div>
-              <h2 className="text-sm font-extrabold text-[#28233a]">StudyStation on your device</h2>
-              <p className="mt-1 text-xs leading-5 text-[#85808d]">
+              <h2 className="settings-row-title text-sm font-extrabold">StudyStation on your device</h2>
+              <p className="mt-1 settings-row-sub text-xs leading-5">
                 Install the web app for faster access, home-screen launch, and a fuller mobile experience.
               </p>
             </div>
@@ -684,8 +684,7 @@ export function ProfileSettings({
         <SettingsGroup>
           <SettingsRow
             icon={<Star className="size-4" />}
-            iconBg="bg-[#fff8e8]"
-            iconColor="text-[#d4a106]"
+            tone="amber"
             title="Share a StudyStation review"
             subtitle="Help other students discover the app"
             onClick={() => setReviewModalOpen(true)}
@@ -695,6 +694,46 @@ export function ProfileSettings({
           <WhatsAppFeedbackSection studentName={profile.fullName} university={profile.university} />
         </div>
         {reviewModalOpen && <ReviewModal onClose={() => setReviewModalOpen(false)} />}
+      </SectionShell>
+    );
+  }
+
+  if (section === "support") {
+    return (
+      <SectionShell title="Support" onBack={backToHub}>
+        <p className="settings-help text-[13px] leading-5">
+          Need help with StudyStation? Reach us directly — we usually reply within a day.
+        </p>
+        <SettingsGroup>
+          <a
+            href="https://wa.me/233536918893?text=Hi%20StudyStation%20support%2C%20I%20need%20help%20with%3A%20"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="settings-row settings-row-clickable flex w-full items-center gap-3 px-3.5 py-3 text-left no-underline"
+          >
+            <span className="settings-icon settings-icon-green grid size-9 shrink-0 place-items-center rounded-[11px]">
+              <MessageCircle className="size-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="settings-row-title block text-[14px] font-semibold">WhatsApp</span>
+              <span className="settings-row-sub mt-0.5 block text-[11px]">+233 53 691 8893</span>
+            </span>
+            <ChevronRight className="settings-chevron size-4 shrink-0" />
+          </a>
+          <a
+            href="mailto:studystation.support@gmail.com?subject=StudyStation%20support"
+            className="settings-row settings-row-clickable flex w-full items-center gap-3 px-3.5 py-3 text-left no-underline"
+          >
+            <span className="settings-icon settings-icon-blue grid size-9 shrink-0 place-items-center rounded-[11px]">
+              <Mail className="size-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="settings-row-title block text-[14px] font-semibold">Email</span>
+              <span className="settings-row-sub mt-0.5 block text-[11px]">studystation.support@gmail.com</span>
+            </span>
+            <ChevronRight className="settings-chevron size-4 shrink-0" />
+          </a>
+        </SettingsGroup>
       </SectionShell>
     );
   }
@@ -715,16 +754,14 @@ export function ProfileSettings({
         <SettingsGroup>
           <SettingsRow
             icon={<LogOut className="size-4" />}
-            iconBg="bg-[#f4f2f8]"
-            iconColor="text-[#4e485b]"
+            tone="neutral"
             title="Sign out"
             subtitle="End your session on this device"
             onClick={() => void handleSignOut()}
           />
           <SettingsRow
             icon={<Trash2 className="size-4" />}
-            iconBg="bg-[#fff1ef]"
-            iconColor="text-[#a44e48]"
+            tone="rose"
             title="Delete account"
             subtitle="Permanently remove your StudyStation data"
             danger
@@ -823,7 +860,7 @@ export function ProfileSettings({
       <button
         type="button"
         onClick={() => setSection("profile")}
-        className="flex w-full items-center gap-3.5 rounded-[18px] border border-[#ebe7f2] bg-white p-3.5 text-left shadow-sm transition hover:bg-[#faf9fd] active:bg-[#f4f1fb]"
+        className="settings-profile-card flex w-full items-center gap-3.5 rounded-[18px] p-3.5 text-left transition"
       >
         <div className="relative size-14 shrink-0">
           {avatar ? (
@@ -856,24 +893,21 @@ export function ProfileSettings({
       <SettingsGroup>
         <SettingsRow
           icon={<UserRound className="size-4" />}
-          iconBg="bg-[#eef2ff]"
-          iconColor="text-[#4f46e5]"
+          tone="indigo"
           title="My Profile"
           subtitle="Name, photo, programme, university"
           onClick={() => setSection("profile")}
         />
         <SettingsRow
           icon={theme === "dark" ? <Moon className="size-4" /> : <Sun className="size-4" />}
-          iconBg="bg-[#f3f0ff]"
-          iconColor="text-[#7259e8]"
+          tone="purple"
           title="Appearance"
           subtitle={themeLabel}
           onClick={() => setSection("appearance")}
         />
         <SettingsRow
           icon={<Bell className="size-4" />}
-          iconBg="bg-[#fff1ef]"
-          iconColor="text-[#e11d48]"
+          tone="rose"
           title="Notifications"
           subtitle="Tasks, lessons, and announcements"
           onClick={() => setSection("notifications")}
@@ -883,24 +917,21 @@ export function ProfileSettings({
       <SettingsGroup>
         <SettingsRow
           icon={<Download className="size-4" />}
-          iconBg="bg-[#ecfdf5]"
-          iconColor="text-[#059669]"
+          tone="green"
           title="Install app"
           subtitle={isInstalled ? "Installed on this device" : "Add StudyStation to your home screen"}
           onClick={() => setSection("install")}
         />
         <SettingsRow
           icon={<Monitor className="size-4" />}
-          iconBg="bg-[#eff6ff]"
-          iconColor="text-[#2563eb]"
+          tone="blue"
           title="Windows integration"
           subtitle="Desktop companion & notifications"
           onClick={() => setSection("windows")}
         />
         <SettingsRow
           icon={<Star className="size-4" />}
-          iconBg="bg-[#fff8e8]"
-          iconColor="text-[#d4a106]"
+          tone="amber"
           title="Feedback & review"
           subtitle="Rate the app or message support"
           onClick={() => setSection("feedback")}
@@ -911,8 +942,7 @@ export function ProfileSettings({
         <SettingsGroup>
           <SettingsRow
             icon={<Shield className="size-4" />}
-            iconBg="bg-[#f3e8ff]"
-            iconColor="text-[#7c3aed]"
+            tone="purple"
             title="Admin portal"
             subtitle="Metrics, users, and system tools"
             onClick={() => {
@@ -924,9 +954,15 @@ export function ProfileSettings({
 
       <SettingsGroup>
         <SettingsRow
+          icon={<MessageCircle className="size-4" />}
+          tone="green"
+          title="Support"
+          subtitle="WhatsApp or email the StudyStation team"
+          onClick={() => setSection("support")}
+        />
+        <SettingsRow
           icon={<LogOut className="size-4" />}
-          iconBg="bg-[#f4f2f8]"
-          iconColor="text-[#4e485b]"
+          tone="neutral"
           title="Session & account"
           subtitle="Sign out or delete your account"
           onClick={() => setSection("account")}

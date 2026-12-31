@@ -1842,3 +1842,152 @@ html[data-theme="dark"] .workspace-shell .divide-\[\#f0edf5\] > :not([hidden]) ~
 html[data-theme="dark"] .workspace-shell [class*="divide-[#f"] > * + * {
   border-color: rgba(255, 255, 255, 0.08) !important;
 }
+
+
+/* ===== Settings hub (theme-aware rows & icons) ===== */
+.settings-group {
+  border: 1px solid #ebe7f2;
+  background: #ffffff;
+  --tw-divide-opacity: 1;
+  border-color: #ebe7f2;
+}
+.settings-group > * + * {
+  border-top: 1px solid #f0edf5;
+}
+.settings-row-title {
+  color: #1c1830;
+}
+.settings-row-sub {
+  color: #8a8494;
+}
+.settings-chevron {
+  color: #b0a9bc;
+}
+.settings-row-clickable:hover {
+  background: #f7f5fc;
+}
+.settings-row-clickable:active {
+  background: #f0edf8;
+}
+.settings-profile-card {
+  border: 1px solid #ebe7f2;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(23, 19, 45, 0.04);
+}
+.settings-profile-card:hover {
+  background: #faf9fd;
+}
+.settings-help {
+  color: #6e6a7e;
+}
+.settings-icon {
+  color: #5b5470;
+  background: #f4f2f8;
+}
+.settings-icon-purple { background: #f3f0ff; color: #7259e8; }
+.settings-icon-indigo { background: #eef2ff; color: #4f46e5; }
+.settings-icon-blue { background: #eff6ff; color: #2563eb; }
+.settings-icon-green { background: #ecfdf5; color: #059669; }
+.settings-icon-amber { background: #fff8e8; color: #d4a106; }
+.settings-icon-rose { background: #fff1ef; color: #e11d48; }
+.settings-icon-neutral { background: #f4f2f8; color: #4e485b; }
+
+html[data-theme="dark"] .workspace-shell .settings-group {
+  background: #1c1c1e !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-group > * + * {
+  border-top-color: rgba(255, 255, 255, 0.08) !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-row-title {
+  color: #f5f5f7 !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-row-sub {
+  color: #8e8e93 !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-chevron {
+  color: #636366 !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-row-clickable:hover {
+  background: #2c2c2e !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-row-clickable:active {
+  background: #3a3a3c !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-profile-card {
+  background: #1c1c1e !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  box-shadow: none !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-profile-card:hover {
+  background: #2c2c2e !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-help {
+  color: #aeaeb2 !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-icon-purple {
+  background: rgba(114, 89, 232, 0.22) !important;
+  color: #c4b5fd !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-icon-indigo {
+  background: rgba(99, 102, 241, 0.22) !important;
+  color: #a5b4fc !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-icon-blue {
+  background: rgba(37, 99, 235, 0.22) !important;
+  color: #93c5fd !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-icon-green {
+  background: rgba(5, 150, 105, 0.22) !important;
+  color: #6ee7b7 !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-icon-amber {
+  background: rgba(212, 161, 6, 0.22) !important;
+  color: #fcd34d !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-icon-rose {
+  background: rgba(225, 29, 72, 0.22) !important;
+  color: #fda4af !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-icon-neutral,
+html[data-theme="dark"] .workspace-shell .settings-icon {
+  background: #2c2c2e !important;
+  color: #d1d1d6 !important;
+}
+
+/* Keep tinted light icon squares from staying pure white in dark mode */
+html[data-theme="dark"] .workspace-shell [class*="bg-[#eef"],
+html[data-theme="dark"] .workspace-shell [class*="bg-[#eef2"],
+html[data-theme="dark"] .workspace-shell [class*="bg-[#ecf"],
+html[data-theme="dark"] .workspace-shell [class*="bg-[#eff"],
+html[data-theme="dark"] .workspace-shell [class*="bg-[#fff8"],
+html[data-theme="dark"] .workspace-shell [class*="bg-[#fff1"],
+html[data-theme="dark"] .workspace-shell [class*="bg-[#f3e8"],
+html[data-theme="dark"] .workspace-shell [class*="bg-[#f4f2"] {
+  background-color: #2c2c2e !important;
+}
+
+/* Ensure primary headings stay bright */
+html[data-theme="dark"] .workspace-shell h1,
+html[data-theme="dark"] .workspace-shell h2,
+html[data-theme="dark"] .workspace-shell h3 {
+  color: #f5f5f7 !important;
+}
+
+
+.settings-back-btn {
+  border: 1px solid #e8e4ef;
+  background: #ffffff;
+  color: #4e485b;
+}
+.settings-back-btn:hover {
+  background: #f7f5fc;
+}
+html[data-theme="dark"] .workspace-shell .settings-back-btn {
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  background: #2c2c2e !important;
+  color: #f5f5f7 !important;
+}
+html[data-theme="dark"] .workspace-shell .settings-back-btn:hover {
+  background: #3a3a3c !important;
+}
