@@ -265,6 +265,7 @@ export function StudyCalendar({
   const [anchorKey, setAnchorKey] = useState(todayKey);
   const [calendarMode, setCalendarMode] = useState<"month" | "week">("month");
   const [selectedDayKey, setSelectedDayKey] = useState(todayKey);
+  const [daySheetOpen, setDaySheetOpen] = useState(false);
   const [eventEditor, setEventEditor] = useState<PlannerEvent | null>(null);
   const [taskEditor, setTaskEditor] = useState<PlannerTask | null | undefined>(undefined);
   const [importOpen, setImportOpen] = useState(false);
@@ -906,6 +907,7 @@ export function StudyCalendar({
                   onClick={() => {
                     setSelectedDayKey(day);
                     setAnchorKey(day);
+                    setDaySheetOpen(true);
                   }}
                   className={`flex min-h-[52px] flex-col items-center gap-1 rounded-2xl px-0.5 py-1.5 transition sm:min-h-[64px] ${
                     isSelected ? "bg-[#f1efff] dark:bg-white/10" : "hover:bg-[#f7f5fc]"
@@ -940,26 +942,47 @@ export function StudyCalendar({
             })}
           </div>
 
-          {/* Day agenda — iPhone Calendar style */}
-          <div className="mt-3 rounded-2xl border border-[#ece9f0] bg-[#fbfaff] p-3 sm:p-4">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <div>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-x-4 gap-y-2 border-t border-[#ece9f0] px-4 py-3 sm:px-5">{[["#7259e8", "School"], ["#d76d68", "Tasks"], ["#36a079", "Group sessions"], ["#477fca", "Personal study"]].map(([color, label]) => <span key={label} className="flex items-center gap-1.5 text-[8px] font-bold text-[#898391]"><i className="size-2 rounded-full" style={{ background: color }} />{label}</span>)}</div>
+    </section>
+
+
+      {daySheetOpen ? (
+        <div className="fixed inset-0 z-[120] flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-labelledby="day-sheet-title">
+          <button type="button" className="absolute inset-0 bg-black/45" aria-label="Close day details" onClick={() => setDaySheetOpen(false)} />
+          <div className="relative z-10 flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[24px] bg-white shadow-2xl sm:rounded-[24px]">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[#ece9f0] px-4 py-3.5">
+              <div className="min-w-0">
                 <p className="text-[10px] font-black uppercase tracking-[.12em] text-[#9a94a3]">Selected day</p>
-                <h3 className="text-[15px] font-extrabold text-[#17132d]">
+                <h3 id="day-sheet-title" className="truncate text-[17px] font-extrabold text-[#17132d]">
                   {formatDate(`${selectedDayKey}T12:00:00Z`, timezone, { weekday: "long", month: "short", day: "numeric" })}
                 </h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setEventEditor(defaultEvent(selectedDayKey))}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#7259e8] px-3 text-[11px] font-extrabold text-white"
-              >
-                <Plus className="size-3.5" /> Add
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDaySheetOpen(false);
+                    setEventEditor(defaultEvent(selectedDayKey));
+                  }}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#7259e8] px-3 text-[11px] font-extrabold text-white"
+                >
+                  <Plus className="size-3.5" /> Add
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDaySheetOpen(false)}
+                  aria-label="Close"
+                  className="grid size-9 place-items-center rounded-full bg-[#f4f2f7] text-[#5d5768]"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
             </div>
-            <div className="space-y-2">
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
               {(eventsByDay.get(selectedDayKey) ?? []).length === 0 ? (
-                <p className="rounded-xl bg-white px-3 py-6 text-center text-[12px] text-[#8a8494]">
+                <p className="rounded-xl bg-[#fbfaff] px-3 py-8 text-center text-[13px] text-[#8a8494]">
                   Nothing scheduled. Tap Add to create a task or event.
                 </p>
               ) : (
@@ -976,13 +999,18 @@ export function StudyCalendar({
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => item.item && setEventEditor(item.item)}
-                      className="flex w-full items-start gap-3 rounded-xl border border-[#ece9f0] bg-white px-3 py-2.5 text-left"
+                      onClick={() => {
+                        if (item.item) {
+                          setDaySheetOpen(false);
+                          setEventEditor(item.item);
+                        }
+                      }}
+                      className="flex w-full items-start gap-3 rounded-2xl border border-[#ece9f0] bg-white px-3.5 py-3 text-left shadow-sm"
                     >
-                      <span className="mt-1 size-2.5 shrink-0 rounded-full" style={{ background: color }} />
+                      <span className="mt-1.5 size-2.5 shrink-0 rounded-full" style={{ background: color }} />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[13px] font-bold text-[#17132d]">{item.title}</span>
-                        <span className="mt-0.5 block text-[11px] text-[#8a8494]">
+                        <span className="block text-[14px] font-bold text-[#17132d]">{item.title}</span>
+                        <span className="mt-0.5 block text-[12px] text-[#8a8494]">
                           {formatDate(item.startsAt, timezone, { hour: "numeric", minute: "2-digit" })}
                           {item.kind === "task" ? " · Task" : ` · ${item.type}`}
                         </span>
@@ -994,9 +1022,7 @@ export function StudyCalendar({
             </div>
           </div>
         </div>
-      )}
-      <div className="flex flex-wrap gap-x-4 gap-y-2 border-t border-[#ece9f0] px-4 py-3 sm:px-5">{[["#7259e8", "School"], ["#d76d68", "Tasks"], ["#36a079", "Group sessions"], ["#477fca", "Personal study"]].map(([color, label]) => <span key={label} className="flex items-center gap-1.5 text-[8px] font-bold text-[#898391]"><i className="size-2 rounded-full" style={{ background: color }} />{label}</span>)}</div>
-    </section>
+      ) : null}
 
     <section className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="space-y-4">
