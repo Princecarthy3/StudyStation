@@ -153,6 +153,10 @@ export function ProfileSettings({
   const { openInstallInstructions, isInstalled } = useInstallApp();
   const fileInput = useRef<HTMLInputElement>(null);
   const [section, setSection] = useState<SectionId>("hub");
+  const [editingField, setEditingField] = useState<
+    null | "fullName" | "programme" | "university" | "semester" | "timezone"
+  >(null);
+  const [fieldDraft, setFieldDraft] = useState("");
   const [avatarPath, setAvatarPath] = useState(profile.avatarPath);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
@@ -207,8 +211,18 @@ export function ProfileSettings({
       const { data } = supabase.storage.from("avatars").getPublicUrl(path);
       setAvatarPath(path);
       setAvatarPreview(data.publicUrl);
-      setMessage("Picture ready. Save your profile to apply it.");
-      setMessageIsError(false);
+      // Persist immediately (WhatsApp-style photo update)
+      const form = new FormData();
+      form.set("fullName", profile.fullName);
+      form.set("programme", profile.programme);
+      form.set("university", profile.university);
+      form.set("semester", profile.semester);
+      form.set("timezone", profile.timezone || "UTC");
+      form.set("avatarPath", path);
+      const result = await saveProfile(form);
+      setMessage(result.error ?? "Photo updated.");
+      setMessageIsError(Boolean(result.error));
+      if (!result.error) router.refresh();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Picture could not be uploaded.");
       setMessageIsError(true);
@@ -221,8 +235,20 @@ export function ProfileSettings({
   function removeAvatar() {
     setAvatarPath("");
     setAvatarPreview(null);
-    setMessage("Picture removal is ready. Save your profile to apply it.");
-    setMessageIsError(false);
+    setMessage("");
+    startSaving(async () => {
+      const form = new FormData();
+      form.set("fullName", profile.fullName);
+      form.set("programme", profile.programme);
+      form.set("university", profile.university);
+      form.set("semester", profile.semester);
+      form.set("timezone", profile.timezone || "UTC");
+      form.set("avatarPath", "");
+      const result = await saveProfile(form);
+      setMessage(result.error ?? "Photo removed.");
+      setMessageIsError(Boolean(result.error));
+      if (!result.error) router.refresh();
+    });
   }
 
   async function handleSignOut() {
@@ -280,152 +306,292 @@ export function ProfileSettings({
   /* ---------- Detail sections ---------- */
 
   if (section === "profile") {
+    const fieldMeta: Record<
+      "fullName" | "programme" | "university" | "semester" | "timezone",
+      { label: string; placeholder: string; maxLength: number; hint?: string }
+    > = {
+      fullName: { label: "Name", placeholder: "Your full name", maxLength: 100 },
+      programme: { label: "Programme", placeholder: "e.g. Computer Science", maxLength: 160 },
+      university: { label: "University", placeholder: "Your university", maxLength: 160 },
+      semester: { label: "Semester", placeholder: "e.g. Semester 2 · 2026", maxLength: 80 },
+      timezone: {
+        label: "Timezone",
+        placeholder: "e.g. Africa/Accra",
+        maxLength: 80,
+        hint: "Use an IANA timezone such as Africa/Accra or America/New_York.",
+      },
+    };
+
+    async function saveField(
+      field: "fullName" | "programme" | "university" | "semester" | "timezone",
+      value: string
+    ) {
+      const trimmed = value.trim();
+      if (field === "fullName" && trimmed.length < 2) {
+        setMessage("Name needs at least 2 characters.");
+        setMessageIsError(true);
+        return;
+      }
+      setMessage("");
+      startSaving(async () => {
+        const form = new FormData();
+        form.set("fullName", field === "fullName" ? trimmed : profile.fullName);
+        form.set("programme", field === "programme" ? trimmed : profile.programme);
+        form.set("university", field === "university" ? trimmed : profile.university);
+        form.set("semester", field === "semester" ? trimmed : profile.semester);
+        form.set("timezone", field === "timezone" ? trimmed || "UTC" : profile.timezone || "UTC");
+        form.set("avatarPath", avatarPath);
+        const result = await saveProfile(form);
+        setMessage(result.error ?? "Saved.");
+        setMessageIsError(Boolean(result.error));
+        if (!result.error) {
+          setEditingField(null);
+          router.refresh();
+        }
+      });
+    }
+
+    function openField(field: "fullName" | "programme" | "university" | "semester" | "timezone") {
+      const current =
+        field === "fullName"
+          ? profile.fullName
+          : field === "programme"
+            ? profile.programme
+            : field === "university"
+              ? profile.university
+              : field === "semester"
+                ? profile.semester
+                : profile.timezone || "UTC";
+      setFieldDraft(current);
+      setEditingField(field);
+      setMessage("");
+    }
+
+    // Inline editor for one field (WhatsApp-style)
+    if (editingField) {
+      const meta = fieldMeta[editingField];
+      return (
+        <SectionShell title={meta.label} onBack={() => setEditingField(null)}>
+          {message && (
+            <p
+              role={messageIsError ? "alert" : "status"}
+              className={`rounded-xl px-4 py-3 text-xs font-semibold ${
+                messageIsError ? "bg-[#fff1ef] text-[#a44e48]" : "bg-[#f1efff] text-[#5b47bd]"
+              }`}
+            >
+              {message}
+            </p>
+          )}
+          <div className="rounded-[18px] border border-[#ebe7f2] bg-white p-4">
+            <label className="block text-xs font-bold text-[#625b6d]">
+              {meta.label}
+              <input
+                autoFocus
+                value={fieldDraft}
+                maxLength={meta.maxLength}
+                onChange={(e) => setFieldDraft(e.target.value)}
+                placeholder={meta.placeholder}
+                className={inputClass}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void saveField(editingField, fieldDraft);
+                  }
+                }}
+              />
+            </label>
+            {meta.hint && (
+              <p className="mt-2 text-[11px] leading-5 text-[#8a8494]">{meta.hint}</p>
+            )}
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void saveField(editingField, fieldDraft)}
+              className="mt-4 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#7259e8] px-4 text-xs font-extrabold text-white transition hover:bg-[#8069ed] disabled:opacity-60"
+            >
+              {saving ? <LoaderCircle className="size-4 animate-spin" /> : <Check className="size-4" />}
+              Save
+            </button>
+          </div>
+        </SectionShell>
+      );
+    }
+
+    const rows: {
+      key: "fullName" | "programme" | "university" | "semester" | "timezone" | "email" | "password";
+      label: string;
+      value: string;
+      muted?: boolean;
+      onClick?: () => void;
+    }[] = [
+      {
+        key: "fullName",
+        label: "Name",
+        value: profile.fullName || "Not set",
+        muted: !profile.fullName,
+        onClick: () => openField("fullName"),
+      },
+      {
+        key: "programme",
+        label: "Programme",
+        value: profile.programme || "Add programme",
+        muted: !profile.programme,
+        onClick: () => openField("programme"),
+      },
+      {
+        key: "university",
+        label: "University",
+        value: profile.university || "Add university",
+        muted: !profile.university,
+        onClick: () => openField("university"),
+      },
+      {
+        key: "semester",
+        label: "Semester",
+        value: profile.semester || "Add semester",
+        muted: !profile.semester,
+        onClick: () => openField("semester"),
+      },
+      {
+        key: "timezone",
+        label: "Timezone",
+        value: profile.timezone || "UTC",
+        onClick: () => openField("timezone"),
+      },
+      {
+        key: "email",
+        label: "Email",
+        value: profile.email,
+      },
+    ];
+
     return (
-      <SectionShell title="My Profile" onBack={backToHub}>
+      <div className="mx-auto max-w-lg">
+        {/* Top bar */}
+        <div className="mb-6 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={backToHub}
+            aria-label="Back to settings"
+            className="grid size-9 place-items-center rounded-xl border border-[#e8e4ef] bg-white text-[#4e485b] shadow-sm transition hover:bg-[#f7f5fc]"
+          >
+            <ArrowLeft className="size-4" />
+          </button>
+          <h1 className="flex-1 text-center text-[17px] font-black tracking-tight text-[#17132d] -ml-9">
+            Profile
+          </h1>
+        </div>
+
         {message && (
           <p
             role={messageIsError ? "alert" : "status"}
-            className={`rounded-xl px-4 py-3 text-xs font-semibold ${
+            className={`mb-4 rounded-xl px-4 py-3 text-xs font-semibold ${
               messageIsError ? "bg-[#fff1ef] text-[#a44e48]" : "bg-[#f1efff] text-[#5b47bd]"
             }`}
           >
             {message}
           </p>
         )}
-        <section className="rounded-[18px] border border-[#ebe7f2] bg-white p-4 sm:p-5">
-          <div className="flex flex-col gap-4 border-b border-[#f0edf4] pb-5 sm:flex-row sm:items-center">
-            <div className="relative size-[88px] shrink-0">
-              {avatar ? (
-                <Image
-                  src={avatar}
-                  alt={`${profile.fullName} profile`}
-                  width={88}
-                  height={88}
-                  unoptimized
-                  className="size-[88px] rounded-[26px] border border-[#ece8f3] object-cover"
-                />
-              ) : (
-                <span className="grid size-[88px] place-items-center rounded-[26px] bg-gradient-to-tr from-[#7259e8] to-[#a18bff] text-2xl font-black text-white">
-                  {initials}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => fileInput.current?.click()}
-                disabled={avatarUploading}
-                aria-label="Upload profile picture"
-                className="absolute -bottom-2 -right-2 grid size-9 place-items-center rounded-xl border-2 border-white bg-[#7259e8] text-white shadow-sm disabled:opacity-60"
-              >
-                <Camera className="size-4" />
-              </button>
-              <input
-                ref={fileInput}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={(event) => void chooseAvatar(event.currentTarget.files?.[0])}
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-lg font-extrabold text-[#28233a]">{profile.fullName}</h2>
-              <p className="mt-1 truncate text-xs text-[#85808d]">{profile.email}</p>
-              <p className="mt-2 text-[10px] text-[#9993a0]">JPG, PNG, or WebP · up to 5 MB</p>
-            </div>
-            {avatar && (
-              <button
-                type="button"
-                onClick={removeAvatar}
-                className="self-start rounded-lg px-3 py-2 text-xs font-bold text-[#8c5960] hover:bg-[#fff1f1]"
-              >
-                Remove picture
-              </button>
-            )}
-          </div>
 
-          <form onSubmit={submitProfile} className="pt-5">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="text-xs font-bold text-[#625b6d]">
-                Full name
-                <input
-                  name="fullName"
-                  required
-                  minLength={2}
-                  maxLength={100}
-                  defaultValue={profile.fullName}
-                  className={inputClass}
-                />
-              </label>
-              <label className="text-xs font-bold text-[#625b6d]">
-                Email address
-                <input
-                  value={profile.email}
-                  readOnly
-                  className={`${inputClass} cursor-not-allowed bg-[#f8f7fa]`}
-                />
-                <span className="mt-1 block text-[10px] font-normal text-[#9993a0]">
-                  Contact support to change your sign-in email.
-                </span>
-              </label>
-              <label className="text-xs font-bold text-[#625b6d]">
-                Programme or degree
-                <input
-                  name="programme"
-                  maxLength={160}
-                  defaultValue={profile.programme}
-                  className={inputClass}
-                  placeholder="e.g. Computer Science"
-                />
-              </label>
-              <label className="text-xs font-bold text-[#625b6d]">
-                University
-                <input
-                  name="university"
-                  maxLength={160}
-                  defaultValue={profile.university}
-                  className={inputClass}
-                  placeholder="Your university"
-                />
-              </label>
-              <label className="text-xs font-bold text-[#625b6d]">
-                Current semester
-                <input
-                  name="semester"
-                  maxLength={80}
-                  defaultValue={profile.semester}
-                  className={inputClass}
-                  placeholder="e.g. Semester 2 · 2026"
-                />
-              </label>
-              <label className="text-xs font-bold text-[#625b6d]">
-                Timezone
-                <input
-                  name="timezone"
-                  maxLength={80}
-                  defaultValue={profile.timezone || "UTC"}
-                  className={inputClass}
-                  placeholder="e.g. Africa/Accra"
-                />
-                <span className="mt-1 block text-[10px] font-normal text-[#9993a0]">
-                  Use an IANA timezone such as Africa/Accra or America/New_York.
-                </span>
-              </label>
-            </div>
-            <div className="mt-5 flex flex-col-reverse gap-3 border-t border-[#f0edf4] pt-5 sm:flex-row sm:items-center sm:justify-between">
-              <a href="/auth/forgot-password" className="text-xs font-bold text-[#7259e8] hover:underline">
-                Change password
-              </a>
-              <button
-                type="submit"
-                disabled={saving || avatarUploading}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#7259e8] px-4 text-xs font-extrabold text-white transition hover:bg-[#8069ed] disabled:opacity-60"
+        {/* Centered avatar — WhatsApp style */}
+        <div className="flex flex-col items-center pb-6">
+          <button
+            type="button"
+            onClick={() => fileInput.current?.click()}
+            disabled={avatarUploading}
+            className="relative size-[120px] shrink-0 disabled:opacity-60"
+            aria-label="Edit photo"
+          >
+            {avatar ? (
+              <Image
+                src={avatar}
+                alt=""
+                width={120}
+                height={120}
+                unoptimized
+                className="size-[120px] rounded-full border-2 border-[#ece8f3] object-cover shadow-sm"
+              />
+            ) : (
+              <span className="grid size-[120px] place-items-center rounded-full bg-gradient-to-tr from-[#7259e8] to-[#a18bff] text-3xl font-black text-white shadow-sm">
+                {initials}
+              </span>
+            )}
+            {avatarUploading && (
+              <span className="absolute inset-0 grid place-items-center rounded-full bg-black/35">
+                <LoaderCircle className="size-7 animate-spin text-white" />
+              </span>
+            )}
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            onChange={(event) => void chooseAvatar(event.currentTarget.files?.[0])}
+          />
+          <button
+            type="button"
+            onClick={() => fileInput.current?.click()}
+            disabled={avatarUploading}
+            className="mt-3 text-[14px] font-semibold text-[#7259e8]"
+          >
+            Edit photo
+          </button>
+          {avatar && (
+            <button
+              type="button"
+              onClick={removeAvatar}
+              className="mt-1 text-[12px] font-semibold text-[#a44e48]"
+            >
+              Remove photo
+            </button>
+          )}
+        </div>
+
+        {/* Field rows */}
+        <div className="overflow-hidden rounded-[16px] border border-[#ebe7f2] bg-white divide-y divide-[#f0edf5]">
+          {rows.map((row) => {
+            const clickable = Boolean(row.onClick);
+            const Comp = clickable ? "button" : "div";
+            return (
+              <Comp
+                key={row.key}
+                type={clickable ? "button" : undefined}
+                onClick={row.onClick}
+                className={`flex w-full items-center gap-3 px-4 py-3.5 text-left ${
+                  clickable ? "hover:bg-[#f7f5fc] active:bg-[#f0edf8]" : ""
+                }`}
               >
-                {saving ? <LoaderCircle className="size-4 animate-spin" /> : <Check className="size-4" />}
-                Save profile
-              </button>
-            </div>
-          </form>
-        </section>
-      </SectionShell>
+                <span className="w-[100px] shrink-0 text-[14px] font-semibold text-[#1c1830]">
+                  {row.label}
+                </span>
+                <span
+                  className={`min-w-0 flex-1 truncate text-right text-[14px] ${
+                    row.muted ? "text-[#7259e8]" : "text-[#8a8494]"
+                  }`}
+                >
+                  {row.value}
+                </span>
+                {clickable ? <ChevronRight className="size-4 shrink-0 text-[#b0a9bc]" /> : null}
+              </Comp>
+            );
+          })}
+        </div>
+
+        <div className="mt-4 overflow-hidden rounded-[16px] border border-[#ebe7f2] bg-white">
+          <a
+            href="/auth/forgot-password"
+            className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-[#f7f5fc]"
+          >
+            <span className="flex-1 text-[14px] font-semibold text-[#1c1830]">Change password</span>
+            <ChevronRight className="size-4 shrink-0 text-[#b0a9bc]" />
+          </a>
+        </div>
+
+        <p className="mt-4 px-1 text-center text-[11px] leading-5 text-[#9a94a3]">
+          Email is used for sign-in and can’t be changed here. Contact support if you need help.
+        </p>
+      </div>
     );
   }
 
