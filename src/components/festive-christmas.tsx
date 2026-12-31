@@ -64,24 +64,11 @@ function getSnowSnapshot() {
 }
 
 export function useChristmasSnowPreference() {
-  const enabled = useSyncExternalStore(
-    subscribeSnowPreference,
-    getSnowSnapshot,
-    () => true
-  );
-
-  const toggleSnow = () => {
-    if (typeof window === "undefined") return;
-    try {
-      const next = !getSnowSnapshot();
-      window.localStorage.setItem(SNOW_STORAGE_KEY, next ? "on" : "off");
-      window.dispatchEvent(new Event("studystation-snow-change"));
-    } catch {
-      // Ignore storage errors in private browsing
-    }
+  // Snow stays on for the full holiday window — no header toggle.
+  return {
+    snowEnabled: isHolidaySeason(),
+    toggleSnow: () => {},
   };
-
-  return { snowEnabled: enabled, toggleSnow };
 }
 
 type SnowFlakeSpec = {

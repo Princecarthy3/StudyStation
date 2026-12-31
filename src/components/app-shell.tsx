@@ -3,7 +3,6 @@
 import { brandLogoSrc } from "@/lib/seasonal-brand";
 import {
   ChristmasFairyLights,
-  SnowToggleButton,
   WorkspaceChristmasSnow,
 } from "@/components/festive-christmas";
 
@@ -1356,23 +1355,6 @@ export function AppShell({
 
             {/* Header Right Actions */}
             <div className="ml-auto flex items-center gap-1.5 sm:gap-2 lg:ml-0">
-              <button
-                type="button"
-                onClick={() => setSearchOpen((prev) => !prev)}
-                aria-label="Search lectures or courses"
-                aria-expanded={searchOpen}
-                className={`relative grid size-9 place-items-center rounded-xl border bg-white shadow-sm transition ${
-                  searchOpen || search.trim()
-                    ? "border-[#7259e8] text-[#7259e8]"
-                    : "border-[#e3dff0] text-[#5e47c4] hover:bg-[#f3f0ff]"
-                }`}
-              >
-                <Search className="size-4" />
-                {search.trim() && !searchOpen && (
-                  <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-[#7259e8]" />
-                )}
-              </button>
-              <SnowToggleButton variant="app" />
             <button
               type="button"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
@@ -1455,30 +1437,6 @@ export function AppShell({
             </button>
           </div>
           </div>
-          {searchOpen && (
-            <div className="border-t border-[#ece8f4] bg-[#fbfaff]/98 px-4 py-2.5 sm:px-6 lg:px-8">
-              <div className="relative mx-auto max-w-md">
-                <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#aaa4b1]" />
-                <input
-                  autoFocus
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search lectures or courses…"
-                  className="h-10 w-full rounded-xl border border-[#dcd4f5] bg-white pl-10 pr-9 text-xs font-medium outline-none placeholder:text-[#aaa4b1] focus:border-[#7259e8]"
-                />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => setSearch("")}
-                    aria-label="Clear search"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8a8494] hover:text-[#17132d]"
-                  >
-                    <X className="size-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
         </header>
 
         {/* View Router */}
