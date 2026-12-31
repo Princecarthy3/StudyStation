@@ -606,15 +606,15 @@ export function StudyGroups({ courses, inviteToken, initialGroupId, callSessionI
 
   const activeGroupOverlay = selectedId ? (
     <>
-    <div className="workspace-shell fixed inset-0 z-[105] flex h-[100dvh] w-full flex-col overflow-hidden bg-[#f8f7fb] pt-[env(safe-area-inset-top)]">
-      <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
+    <div className="workspace-shell group-chat-shell fixed inset-0 z-[105] flex h-[100dvh] w-full flex-col overflow-hidden pt-[env(safe-area-inset-top)]">
+      <section className="group-chat-panel flex min-h-0 flex-1 flex-col overflow-hidden">
         {detailLoading ? (
           <p className="flex flex-1 items-center justify-center gap-2 py-24 text-xs text-[#8a8494]">
             <LoaderCircle className="size-4 animate-spin" /> Opening group…
           </p>
         ) : detail ? (
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
-            <div className="flex shrink-0 min-w-0 items-center justify-between gap-2 border-b border-[#eeeaf2] bg-white/95 px-3 py-2.5 backdrop-blur sm:px-6 sm:py-3">
+          <div className="group-chat-panel flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="group-chat-header flex shrink-0 min-w-0 items-center justify-between gap-2 border-b px-3 py-2.5 backdrop-blur sm:px-6 sm:py-3">
               <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
                 <button
                   type="button"
@@ -654,7 +654,7 @@ export function StudyGroups({ courses, inviteToken, initialGroupId, callSessionI
               </button>
             </div>
 
-            <div className="flex shrink-0 flex-col gap-2 border-b border-[#eeeaf2] bg-white px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div className="group-chat-header flex shrink-0 flex-col gap-2 border-b px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:px-6">
               <div className="min-w-0">
                 <p className="truncate text-[10px] font-bold capitalize text-[#7259e8]">
                   {detail.group.visibility} group ·{" "}
@@ -1032,7 +1032,7 @@ export function StudyGroups({ courses, inviteToken, initialGroupId, callSessionI
 
                 <form
                   onSubmit={sendMessage}
-                  className="shrink-0 flex flex-col gap-2 border-t border-[#eeeaf2] bg-white/95 px-3 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:px-6"
+                  className="group-chat-header shrink-0 flex flex-col gap-2 border-t px-3 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:px-6"
                 >
                   {(replyTo || editingId) && (
                     <div className="flex items-start gap-2 rounded-xl border border-[#e6e0f7] bg-[#f7f5ff] px-3 py-2">

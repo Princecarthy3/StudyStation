@@ -1991,3 +1991,52 @@ html[data-theme="dark"] .workspace-shell .settings-back-btn {
 html[data-theme="dark"] .workspace-shell .settings-back-btn:hover {
   background: #3a3a3c !important;
 }
+
+
+/* Study group chat full-screen shell */
+.group-chat-shell {
+  background: #f8f7fb;
+}
+.group-chat-panel {
+  background: #ffffff;
+}
+.group-chat-header {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: #eeeaf2;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+html[data-theme="dark"] .workspace-shell.group-chat-shell,
+html[data-theme="dark"] .group-chat-shell {
+  background: #000000 !important;
+}
+html[data-theme="dark"] .workspace-shell .group-chat-panel {
+  background: #000000 !important;
+}
+html[data-theme="dark"] .workspace-shell .group-chat-header {
+  background: rgba(28, 28, 30, 0.92) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+/* Root page fill under status bar */
+html[data-theme="dark"] body {
+  background-color: #000000 !important;
+}
+html[data-theme="dark"] {
+  background-color: #000000 !important;
+}
+
+html[data-theme="dark"] .workspace-shell .group-chat-panel [class*="bg-[#f7f6f9]"],
+html[data-theme="dark"] .workspace-shell .group-chat-panel [class*="bg-[#f1efff]"] {
+  background-color: #2c2c2e !important;
+}
+html[data-theme="dark"] .workspace-shell .group-chat-header button:hover {
+  background-color: #3a3a3c !important;
+}
+html[data-theme="dark"] .workspace-shell .group-chat-header input,
+html[data-theme="dark"] .workspace-shell .group-chat-header textarea {
+  background-color: #2c2c2e !important;
+  border-color: rgba(255,255,255,0.12) !important;
+  color: #f5f5f7 !important;
+}

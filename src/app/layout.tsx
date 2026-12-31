@@ -29,7 +29,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "StudyStation",
   },
   formatDetection: { telephone: false },
@@ -104,7 +104,10 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   viewportFit: "cover",
-  themeColor: "#fbfaff",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#fbfaff" },
+    { media: "(prefers-color-scheme: dark)", color: "#000000" },
+  ],
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -113,7 +116,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <StructuredData />
       </head>
-      <body className="font-sans antialiased">
+      <body className="min-h-[100dvh] bg-[#fbfaff] font-sans antialiased">
         <ThemeProvider>
           <InstallAppProvider>
             <PwaRegister />

@@ -12,6 +12,9 @@ type ThemeContextValue = {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 let fallbackTheme: ThemePreference = "system";
 
+const LIGHT_SURFACE = "#fbfaff";
+const DARK_SURFACE = "#000000";
+
 function currentTheme(): ThemePreference {
   if (typeof window === "undefined") return "system";
   try {
@@ -42,17 +45,47 @@ function saveTheme(theme: ThemePreference) {
   window.dispatchEvent(new Event("studystation-theme-change"));
 }
 
+function resolvedMode(theme: ThemePreference, systemDark: boolean): "light" | "dark" {
+  if (theme === "system") return systemDark ? "dark" : "light";
+  return theme;
+}
+
+function ensureMeta(name: string, content: string) {
+  let el = document.querySelector(`meta[name="${name}"]`) as HTMLMetaElement | null;
+  if (!el) {
+    el = document.createElement("meta");
+    el.setAttribute("name", name);
+    document.head.appendChild(el);
+  }
+  el.setAttribute("content", content);
+}
+
+function applyChrome(mode: "light" | "dark") {
+  const surface = mode === "dark" ? DARK_SURFACE : LIGHT_SURFACE;
+  const root = document.documentElement;
+  root.dataset.theme = mode;
+  root.style.colorScheme = mode;
+  root.style.backgroundColor = surface;
+  document.body.style.backgroundColor = surface;
+
+  // Browser chrome / mobile status bar area
+  ensureMeta("theme-color", surface);
+  // black-translucent lets content control the area under the status bar on iOS PWAs
+  ensureMeta("apple-mobile-web-app-status-bar-style", mode === "dark" ? "black-translucent" : "default");
+
+  // Update any theme-color media variants Next may inject
+  document.querySelectorAll('meta[name="theme-color"]').forEach((node) => {
+    (node as HTMLMetaElement).setAttribute("content", surface);
+  });
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const theme = useSyncExternalStore(subscribeToTheme, currentTheme, (): ThemePreference => "system");
 
   useEffect(() => {
-    const root = document.documentElement;
     const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
     const applyTheme = () => {
-      root.dataset.theme = theme === "system" ? systemDark.matches ? "dark" : "light" : theme;
-      root.style.colorScheme = theme === "system"
-        ? systemDark.matches ? "dark" : "light"
-        : theme;
+      applyChrome(resolvedMode(theme, systemDark.matches));
     };
     applyTheme();
     systemDark.addEventListener("change", applyTheme);
