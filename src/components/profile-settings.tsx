@@ -4,11 +4,13 @@ import { useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { Camera, Check, LoaderCircle, LogOut, Moon, Sun, Trash2, UserRound, X } from "lucide-react";
+import { Camera, Check, Download, LoaderCircle, LogOut, Moon, Smartphone, Star, Sun, Trash2, UserRound, X } from "lucide-react";
 import { signOut } from "@/app/auth/actions";
 import { saveProfile } from "@/app/app/profile-actions";
 import { createClient } from "@/lib/supabase/client";
 import type { ThemePreference } from "@/components/theme-provider";
+import { useInstallApp } from "@/components/install-app";
+import { ReviewModal } from "@/components/review-section";
 import { NotificationPreferences } from "@/components/notification-preferences";
 import { WindowsIntegrationSettings } from "@/components/windows-integration-settings";
 import { WhatsAppFeedbackSection } from "@/components/whatsapp-feedback-section";
@@ -43,6 +45,7 @@ export function ProfileSettings({
   onThemeChange: (theme: ThemePreference) => void;
 }) {
   const router = useRouter();
+  const { openInstallInstructions, isInstalled } = useInstallApp();
   const fileInput = useRef<HTMLInputElement>(null);
   const [avatarPath, setAvatarPath] = useState(profile.avatarPath);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
@@ -53,6 +56,7 @@ export function ProfileSettings({
   const [signingOut, setSigningOut] = useState(false);
   const [deleteDialog, setDeleteDialog] = useState(false);
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const initials = profile.fullName.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "ST";
   const avatar = avatarPreview ?? profile.avatarUrl;
@@ -204,6 +208,36 @@ export function ProfileSettings({
 
     <WindowsIntegrationSettings />
 
+    <section className="profile-panel rounded-[24px] border border-[#e9e5ef] bg-white p-5 sm:p-7">
+      <div className="flex items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#f3f0ff] text-[#7259e8]">
+          <Smartphone className="size-4" />
+        </span>
+        <div>
+          <h2 className="text-sm font-extrabold text-[#28233a]">StudyStation app &amp; reviews</h2>
+          <p className="mt-1 text-xs text-[#85808d]">Install StudyStation on your device or share your feedback with other students.</p>
+        </div>
+      </div>
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+        <button
+          type="button"
+          onClick={openInstallInstructions}
+          className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[#e5e1eb] bg-white px-4 text-xs font-extrabold text-[#4e485b] transition hover:bg-[#f8f7fa]"
+        >
+          <Download className="size-4 text-[#7259e8]" />
+          {isInstalled ? "App installed · View options" : "Install app"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setReviewModalOpen(true)}
+          className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[#e5e1eb] bg-white px-4 text-xs font-extrabold text-[#4e485b] transition hover:bg-[#f8f7fa]"
+        >
+          <Star className="size-4 text-[#f2b705]" />
+          Share a StudyStation review
+        </button>
+      </div>
+    </section>
+
     <WhatsAppFeedbackSection
       studentName={profile.fullName}
       university={profile.university}
@@ -254,5 +288,6 @@ export function ProfileSettings({
       )}
 
     {deleteDialog && <div className="fixed inset-0 z-[100] grid place-items-center bg-[#17132d]/55 p-4 backdrop-blur-sm"><section role="alertdialog" aria-modal="true" aria-labelledby="delete-account-title" className="w-full max-w-md rounded-[24px] bg-white p-5 shadow-2xl sm:p-6"><div className="flex items-start justify-between gap-4"><div><p className="text-[9px] font-black uppercase tracking-[.14em] text-[#b14f49]">Permanent action</p><h2 id="delete-account-title" className="mt-1 text-xl font-black text-[#28233a]">Delete your account?</h2></div><button type="button" aria-label="Close" onClick={() => setDeleteDialog(false)} className="grid size-8 place-items-center rounded-lg bg-[#f4f2f7]"><X className="size-4" /></button></div><p className="mt-3 text-xs leading-5 text-[#706a79]">This permanently deletes your StudyStation account and associated study data. This cannot be undone.</p><label className="mt-4 block text-xs font-bold text-[#625b6d]">Type DELETE to confirm<input autoFocus value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} className={inputClass} /></label><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setDeleteDialog(false)} className="h-10 rounded-xl px-4 text-xs font-bold text-[#777180]">Cancel</button><button type="button" onClick={() => void deleteAccount()} disabled={deleteConfirmation !== "DELETE" || deleting} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#ae4d48] px-4 text-xs font-extrabold text-white disabled:opacity-50">{deleting && <LoaderCircle className="size-4 animate-spin" />}Permanently delete</button></div></section></div>}
+    {reviewModalOpen && <ReviewModal onClose={() => setReviewModalOpen(false)} />}
   </div>;
 }

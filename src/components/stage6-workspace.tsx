@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { PdfPageViewer } from "@/components/pdf-page-viewer";
 import { WorkspaceHolidayBanner } from "@/components/festive-christmas";
+import { AiStudyLab } from "@/components/ai-study-lab";
 import type { ReactNode } from "react";
 import { AudioPlayer } from "@/components/audio-player";
 import { exportNoteToPdf } from "@/lib/pdf-export";
@@ -187,6 +188,7 @@ export function Stage6Dashboard({
   onGroups,
   onOpenCourse,
   onOpenCourses,
+  onOpenLecture,
   onOpenLectures,
   onOpenPlanner,
 }: {
@@ -198,6 +200,7 @@ export function Stage6Dashboard({
   onGroups: () => void;
   onOpenCourse: (id: string) => void;
   onOpenCourses: () => void;
+  onOpenLecture?: (lecture: Stage6Lecture) => void;
   onOpenLectures: () => void;
   onOpenPlanner: () => void;
 }) {
@@ -314,7 +317,7 @@ export function Stage6Dashboard({
 
       <div className="rounded-[24px] border border-[#e9e5ef] bg-white p-5 sm:p-6">
         <div className="mb-4 flex items-center justify-between"><div><p className="text-[9px] font-black uppercase tracking-[.12em] text-[#9a94a3]">Pick up where you left off</p><h2 className="mt-1 text-[16px] font-extrabold">Recent lectures</h2></div><button type="button" onClick={onOpenLectures} className="text-[10px] font-extrabold text-[#7259e8]">View all</button></div>
-        {data.errors.lectures ? <SectionError>Your recent lectures could not be loaded. Refresh to try again.</SectionError> : data.lectures.length ? <div className="space-y-2">{data.lectures.slice(0, 4).map((lecture) => <button key={lecture.id} type="button" onClick={onOpenLectures} className="flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-xl border border-[#f0edf4] p-3 text-left transition hover:border-[#cfc5f3] hover:bg-[#fbfaff]"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#f3f0ff] text-[#7259e8]"><FileText className="size-4" /></span><span className="min-w-0 flex-1"><span className="block min-w-0 truncate text-xs font-extrabold">{lecture.title}</span><span className="mt-1 block truncate text-[10px] text-[#85808d]">{lecture.courseId ? courseNames.get(lecture.courseId) ?? "Course" : "Unassigned lecture"} · {lecture.status} · {displayDate(lecture.createdAt, data.timezone)}</span></span><ArrowRight className="size-3.5 shrink-0 text-[#9993a0]" /></button>)}</div> : <EmptyState title="No lectures yet" copy="Imported recordings and materials will appear here." action={<button type="button" onClick={onCapture} className="text-xs font-extrabold text-[#7259e8]">Upload your first lecture</button>} />}
+        {data.errors.lectures ? <SectionError>Your recent lectures could not be loaded. Refresh to try again.</SectionError> : data.lectures.length ? <div className="space-y-2">{data.lectures.slice(0, 4).map((lecture) => <button key={lecture.id} type="button" onClick={() => (onOpenLecture ? onOpenLecture(lecture) : onOpenLectures())} className="flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-xl border border-[#f0edf4] p-3 text-left transition hover:border-[#cfc5f3] hover:bg-[#fbfaff]"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#f3f0ff] text-[#7259e8]"><FileText className="size-4" /></span><span className="min-w-0 flex-1"><span className="block min-w-0 truncate text-xs font-extrabold">{lecture.title}</span><span className="mt-1 block truncate text-[10px] text-[#85808d]">{lecture.courseId ? courseNames.get(lecture.courseId) ?? "Course" : "Unassigned lecture"} · {lecture.status} · {displayDate(lecture.createdAt, data.timezone)}</span></span><ArrowRight className="size-3.5 shrink-0 text-[#9993a0]" /></button>)}</div> : <EmptyState title="No lectures yet" copy="Imported recordings and materials will appear here." action={<button type="button" onClick={onCapture} className="text-xs font-extrabold text-[#7259e8]">Upload your first lecture</button>} />}
       </div>
     </section>
 
@@ -326,16 +329,24 @@ export function Stage6Courses({
   data,
   search,
   selectedCourseId,
+  initialCourseTab,
+  initialCourseTabNonce,
+  videoStudioEnabled = false,
   onOpenCourse,
   onOpenLecture,
+  onDeleteLecture,
   onCapture,
 }: {
   data: Stage6DashboardData;
   search: string;
   selectedCourseId: string | null;
+  initialCourseTab?: "lectures" | "recent" | "studio";
+  initialCourseTabNonce?: number;
+  videoStudioEnabled?: boolean;
   onOpenCourse: (id: string | null) => void;
   onOpenLecture: (lecture: Stage6Lecture) => void;
-  onCapture: () => void;
+  onDeleteLecture?: (lecture: Stage6Lecture) => void;
+  onCapture: (courseId?: string) => void;
 }) {
   const router = useRouter();
   const [showArchived, setShowArchived] = useState(false);
@@ -418,7 +429,22 @@ export function Stage6Courses({
     });
   }
 
-  const selectedTab = selectedCourse ? <CourseDetail course={selectedCourse} lectures={courseLectures} lectureError={data.errors.lectures} timezone={data.timezone} onBack={() => onOpenCourse(null)} onCapture={onCapture} onOpenLecture={onOpenLecture} /> : null;
+  const selectedTab = selectedCourse ? (
+    <CourseDetail
+      key={selectedCourse.id}
+      course={selectedCourse}
+      lectures={courseLectures}
+      lectureError={data.errors.lectures}
+      timezone={data.timezone}
+      videoStudioEnabled={videoStudioEnabled}
+      initialTab={initialCourseTab}
+      initialTabNonce={initialCourseTabNonce}
+      onBack={() => onOpenCourse(null)}
+      onCapture={() => onCapture(selectedCourse.id)}
+      onOpenLecture={onOpenLecture}
+      onDeleteLecture={onDeleteLecture}
+    />
+  ) : null;
 
   return <div className="fade-up">
     {selectedTab ? selectedTab : <>
@@ -1418,22 +1444,191 @@ export function LectureStudio({
   </div>;
 }
 
-function CourseDetail({ course, lectures, lectureError, timezone, onBack, onCapture, onOpenLecture }: {
+function CourseDetail({
+  course,
+  lectures,
+  lectureError,
+  timezone,
+  videoStudioEnabled = false,
+  initialTab,
+  initialTabNonce,
+  onBack,
+  onCapture,
+  onOpenLecture,
+  onDeleteLecture,
+}: {
   course: Stage6Course;
   lectures: Stage6Lecture[];
   lectureError: boolean;
   timezone: string;
+  videoStudioEnabled?: boolean;
+  initialTab?: "lectures" | "recent" | "studio";
+  initialTabNonce?: number;
   onBack: () => void;
   onCapture: () => void;
   onOpenLecture: (lecture: Stage6Lecture) => void;
+  onDeleteLecture?: (lecture: Stage6Lecture) => void;
 }) {
-  const [tab, setTab] = useState<"overview" | "lectures">("overview");
-  return <div>
-    <button type="button" onClick={onBack} className="mb-4 text-xs font-extrabold text-[#7259e8]">← All courses</button>
-    <div className="rounded-[24px] border border-[#e9e5ef] bg-white p-5 sm:p-7">
-      <div className="flex items-start gap-4"><span className="grid size-12 shrink-0 place-items-center rounded-2xl" style={{ color: course.color || "#7259e8", backgroundColor: `${course.color || "#7259e8"}18` }}><BookOpen className="size-6" /></span><div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[.12em] text-[#85808d]">{course.code}{course.term ? ` · ${course.term}` : ""}</p><h1 className="mt-1 truncate text-2xl font-black tracking-[-.7px]">{course.title}</h1><p className="mt-1 text-xs text-[#85808d]">Your personal course workspace</p></div></div>
-      <div className="mt-6 flex gap-2 border-b border-[#eeeaf2]"><button type="button" onClick={() => setTab("overview")} className={`border-b-2 px-3 py-2 text-xs font-extrabold ${tab === "overview" ? "border-[#7259e8] text-[#7259e8]" : "border-transparent text-[#85808d]"}`}>Overview</button><button type="button" onClick={() => setTab("lectures")} className={`border-b-2 px-3 py-2 text-xs font-extrabold ${tab === "lectures" ? "border-[#7259e8] text-[#7259e8]" : "border-transparent text-[#85808d]"}`}>Lectures</button></div>
-      {tab === "overview" ? <div className="grid gap-3 py-5 sm:grid-cols-2"><div className="rounded-2xl bg-[#f8f6ff] p-4"><p className="text-[9px] font-black uppercase tracking-[.12em] text-[#85808d]">Lectures</p><p className="mt-2 text-2xl font-black">{lectures.length}</p><p className="mt-1 text-[10px] text-[#85808d]">saved to this course</p></div><div className="sm:col-span-2"><button type="button" onClick={onCapture} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#7259e8] px-4 text-xs font-extrabold text-white"><Plus className="size-4" /> Add a lecture</button></div></div> : <div className="py-5">{lectureError ? <SectionError>Course lectures could not be loaded. Refresh to try again.</SectionError> : lectures.length ? <ul className="divide-y divide-[#f0edf4]">{lectures.map((lecture) => <li key={lecture.id}><button type="button" onClick={() => onOpenLecture(lecture)} className="flex w-full items-center gap-3 py-3 text-left first:pt-0 hover:bg-[#fbfaff]"><span className="grid size-9 place-items-center rounded-xl bg-[#f3f0ff] text-[#7259e8]"><FileText className="size-4" /></span><span className="min-w-0 flex-1"><span className="block min-w-0 truncate text-xs font-extrabold">{lecture.title}</span><span className="mt-1 block text-[10px] text-[#85808d]">{lecture.status} · {displayDate(lecture.createdAt, timezone)}</span></span><ArrowRight className="size-3.5 text-[#9993a0]" /></button></li>)}</ul> : <EmptyState title="No lectures in this course yet" copy="Add a lecture to build a course-specific study space." action={<button type="button" onClick={onCapture} className="text-xs font-extrabold text-[#7259e8]">Upload a lecture</button>} />}</div>}
+  const [tab, setTab] = useState<"lectures" | "recent" | "studio">(initialTab ?? "lectures");
+  const [prevNonce, setPrevNonce] = useState(initialTabNonce);
+  if (initialTabNonce !== prevNonce) {
+    setPrevNonce(initialTabNonce);
+    if (initialTab) setTab(initialTab);
+  }
+  const [studioInitialAction, setStudioInitialAction] = useState<"flashcards" | "quiz" | "video" | null>(null);
+  const [recentGenerationId, setRecentGenerationId] = useState<string | null>(null);
+  const [recentVideoId, setRecentVideoId] = useState<string | null>(null);
+  const courseLectureIds = useMemo(() => lectures.map((l) => l.id), [lectures]);
+
+  const tabs: Array<{ id: "lectures" | "recent" | "studio"; label: string }> = [
+    { id: "lectures", label: "Lectures" },
+    { id: "recent", label: "Generations" },
+    { id: "studio", label: "Studio" },
+  ];
+
+  return (
+    <div>
+      <button type="button" onClick={onBack} className="mb-4 text-xs font-extrabold text-[#7259e8]">← All courses</button>
+      <div className="rounded-[24px] border border-[#e9e5ef] bg-white p-5 sm:p-7">
+        <div className="flex items-start gap-4">
+          <span
+            className="grid size-12 shrink-0 place-items-center rounded-2xl"
+            style={{ color: course.color || "#7259e8", backgroundColor: `${course.color || "#7259e8"}18` }}
+          >
+            <BookOpen className="size-6" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[10px] font-black uppercase tracking-[.12em] text-[#85808d]">
+              {course.code}{course.term ? ` · ${course.term}` : ""}
+            </p>
+            <h1 className="mt-1 truncate text-2xl font-black tracking-[-.7px]">{course.title}</h1>
+            <p className="mt-1 text-xs text-[#85808d]">Your personal course workspace</p>
+          </div>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Course sections"
+          className="course-pill-track mt-6 flex items-center justify-between gap-1 rounded-full p-1 overflow-x-auto [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {tabs.map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  if (item.id === "studio") setStudioInitialAction(null);
+                  setTab(item.id);
+                }}
+                className={`flex-1 whitespace-nowrap rounded-full px-3 py-2 text-center text-[11px] font-extrabold transition sm:px-4 sm:text-xs ${
+                  active ? "course-pill-active" : "course-pill-idle"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {tab === "lectures" && (
+          <div className="space-y-4 py-5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-[#756f82]">{lectures.length} lecture{lectures.length === 1 ? "" : "s"} in {course.code}</p>
+              <button
+                type="button"
+                onClick={onCapture}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#7259e8] px-3.5 text-[11px] font-extrabold text-white"
+              >
+                <Plus className="size-3.5" /> Add lecture
+              </button>
+            </div>
+            {lectureError ? (
+              <SectionError>Course lectures could not be loaded. Refresh to try again.</SectionError>
+            ) : lectures.length ? (
+              <ul className="divide-y divide-[#f0edf4]">
+                {lectures.map((lecture) => (
+                  <li key={lecture.id} className="flex items-center gap-2 py-2.5 first:pt-0">
+                    <button
+                      type="button"
+                      onClick={() => onOpenLecture(lecture)}
+                      className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 text-left hover:bg-[#fbfaff]"
+                    >
+                      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#f3f0ff] text-[#7259e8]">
+                        <FileText className="size-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block min-w-0 truncate text-xs font-extrabold">{lecture.title}</span>
+                        <span className="mt-1 block text-[10px] text-[#85808d]">
+                          {lecture.status} · {displayDate(lecture.createdAt, timezone)}
+                        </span>
+                      </span>
+                      <ArrowRight className="size-3.5 shrink-0 text-[#9993a0]" />
+                    </button>
+                    {onDeleteLecture && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteLecture(lecture)}
+                        className="grid size-8 shrink-0 place-items-center rounded-lg text-[#9e98a8] transition hover:bg-[#fee2e2] hover:text-[#dc2626]"
+                        aria-label={`Delete ${lecture.title}`}
+                        title="Delete lecture and notes"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState
+                title="No lectures in this course yet"
+                copy="Add a lecture to build a course-specific study space."
+                action={
+                  <button type="button" onClick={onCapture} className="text-xs font-extrabold text-[#7259e8]">
+                    Upload a lecture
+                  </button>
+                }
+              />
+            )}
+          </div>
+        )}
+
+        {tab === "recent" && (
+          <div className="py-5">
+            <AiStudyLab
+              courseId={course.id}
+              courseLectureIds={courseLectureIds}
+              displayMode="recent"
+              initialGenerationId={recentGenerationId}
+              initialVideoId={recentVideoId}
+              videoStudioEnabled={videoStudioEnabled}
+              onSwitchToStudio={() => setTab("studio")}
+            />
+          </div>
+        )}
+
+        {tab === "studio" && (
+          <div className="py-5">
+            <AiStudyLab
+              courseId={course.id}
+              courseLectureIds={courseLectureIds}
+              displayMode="studio"
+              initialAction={studioInitialAction}
+              videoStudioEnabled={videoStudioEnabled}
+              onGeneratedStudyMaterial={(generationId) => {
+                setRecentGenerationId(generationId);
+                setTab("recent");
+              }}
+              onVideoCreated={(videoId) => {
+                setRecentVideoId(videoId);
+                setTab("recent");
+              }}
+            />
+          </div>
+        )}
+      </div>
     </div>
-  </div>;
+  );
 }

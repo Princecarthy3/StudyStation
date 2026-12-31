@@ -9,12 +9,16 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleHelp,
   Clock,
+  Download,
   Film,
   Layers3,
   LoaderCircle,
   Maximize2,
+  MoreVertical,
   Play,
+  RefreshCw,
   Volume2,
   RotateCcw,
   Save,
@@ -34,6 +38,8 @@ import { VIDEO_THEME_LIST, type VideoThemeId } from "@/lib/video-themes";
 import { isVideoGenerationEnabled } from "@/lib/video-feature";
 import { cleanFlashcardText } from "@/lib/clean-flashcard";
 import { shareLink } from "@/lib/native-share";
+import { VideoStudio, type VideoItem } from "@/components/video-studio";
+import { deleteCachedVideoEntry } from "@/lib/video-device-cache";
 import {
   DEFAULT_GEMINI_NARRATOR_VOICE,
   GEMINI_NARRATOR_VOICES,
@@ -108,14 +114,54 @@ async function fetchStudyLabData() {
   return await response.json() as { lectures: LectureSource[]; generations: Generation[] };
 }
 
+function formatRelativeTimeAgo(iso: string, nowMs: number | null): string {
+  const created = Date.parse(iso);
+  if (Number.isNaN(created)) return "";
+  if (nowMs === null) {
+    return new Date(created).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+  const diffSec = Math.max(0, Math.floor((nowMs - created) / 1000));
+  if (diffSec < 60) return "Just now";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(created).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function formatShortVideoDuration(seconds: number | null): string {
+  if (!seconds || seconds <= 0) return "";
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.round(seconds % 60);
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
 export function AiStudyLab({
   onNavigate,
   initialAction,
   videoStudioEnabled = false,
+  courseId,
+  courseLectureIds,
+  displayMode = "all",
+  initialGenerationId,
+  initialVideoId,
+  onGeneratedStudyMaterial,
+  onVideoCreated,
+  onSwitchToStudio,
 }: {
   onNavigate?: (view: "quizzes" | "flashcards" | "planner" | "notes" | "video-studio", videoId?: string) => void;
   initialAction?: LabAction | null;
   videoStudioEnabled?: boolean;
+  courseId?: string;
+  courseLectureIds?: string[];
+  displayMode?: "all" | "studio" | "recent";
+  initialGenerationId?: string | null;
+  initialVideoId?: string | null;
+  onGeneratedStudyMaterial?: (generationId: string) => void;
+  onVideoCreated?: (videoId: string) => void;
+  onSwitchToStudio?: () => void;
 } = {}) {
   const videoEnabled = isVideoGenerationEnabled(videoStudioEnabled);
   const [sources, setSources] = useState<LectureSource[]>([]);
@@ -161,6 +207,19 @@ export function AiStudyLab({
 
   const [flashcardsFullscreen, setFlashcardsFullscreen] = useState(false);
   const [documentModalOpen, setDocumentModalOpen] = useState(false);
+  const [readyModalOpen, setReadyModalOpen] = useState(Boolean(initialGenerationId));
+  const [courseVideos, setCourseVideos] = useState<VideoItem[]>([]);
+  const [videosLoading, setVideosLoading] = useState(false);
+  const [openVideoId, setOpenVideoId] = useState<string>(initialVideoId || "");
+  const [videoRefreshNonce, setVideoRefreshNonce] = useState(0);
+  const [videoBusyId, setVideoBusyId] = useState<string | null>(null);
+  const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number | null>(null);
+  const [studioSheetAction, setStudioSheetAction] = useState<"quiz" | "flashcards" | "video" | null>(
+    initialAction === "quiz" || initialAction === "flashcards" || initialAction === "video"
+      ? initialAction
+      : null
+  );
   const [quizMode, setQuizMode] = useState<"practice" | "test">("practice");
   const [timedDurationMinutes, setTimedDurationMinutes] = useState(15);
   const [testTimeLeftSeconds, setTestTimeLeftSeconds] = useState(900);
@@ -223,17 +282,36 @@ export function AiStudyLab({
   }
 
   useEffect(() => {
-    if (!quizFullscreen && !flashcardsFullscreen && !documentModalOpen) return;
+    if (!openMenuKey) return;
+    function closeMenu() {
+      setOpenMenuKey(null);
+    }
+    window.addEventListener("mousedown", closeMenu);
+    return () => window.removeEventListener("mousedown", closeMenu);
+  }, [openMenuKey]);
+
+  useEffect(() => {
+    if (displayMode !== "recent") return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [displayMode]);
+
+  useEffect(() => {
+    if (!quizFullscreen && !flashcardsFullscreen && !documentModalOpen && !studioSheetAction && !readyModalOpen) return;
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setQuizFullscreen(false);
         setFlashcardsFullscreen(false);
         setDocumentModalOpen(false);
+        setReadyModalOpen(false);
+        if (!generating) setStudioSheetAction(null);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [quizFullscreen, flashcardsFullscreen, documentModalOpen]);
+  }, [quizFullscreen, flashcardsFullscreen, documentModalOpen, studioSheetAction, readyModalOpen, generating]);
 
   useEffect(() => {
     if (!quizFullscreen || quizMode !== "test" || !testTimerRunning) return;
@@ -251,39 +329,108 @@ export function AiStudyLab({
     return () => clearInterval(interval);
   }, [quizFullscreen, quizMode, testTimerRunning]);
 
-  const current = useMemo(() => generations.find((item) => item.id === selectedId) ?? null, [generations, selectedId]);
+  const scopedSources = useMemo(() => {
+    if (!courseId) return sources;
+    return sources.filter((s) => s.course_id === courseId);
+  }, [sources, courseId]);
+
+  const scopedGenerations = useMemo(() => {
+    if (!courseId) return generations;
+    const lecSet = new Set<string>([...(courseLectureIds ?? []), ...scopedSources.map((s) => s.id)]);
+    return generations.filter((g) => {
+      const lecId = g.input_metadata?.lectureId;
+      return typeof lecId === "string" && lecSet.has(lecId);
+    });
+  }, [generations, courseId, courseLectureIds, scopedSources]);
+
+  const activeSourceId = useMemo(
+    () => (scopedSources.some((s) => s.id === selectedSource) ? selectedSource : scopedSources[0]?.id ?? ""),
+    [scopedSources, selectedSource]
+  );
+
+  const [prevInitialAction, setPrevInitialAction] = useState(initialAction);
+  if (initialAction !== prevInitialAction) {
+    setPrevInitialAction(initialAction);
+    if (initialAction) {
+      setAction(initialAction);
+      if (initialAction === "quiz" || initialAction === "flashcards" || initialAction === "video") {
+        setStudioSheetAction(initialAction);
+      }
+    }
+  }
+
+  const [prevInitialGenerationId, setPrevInitialGenerationId] = useState(initialGenerationId);
+  if (initialGenerationId !== prevInitialGenerationId) {
+    setPrevInitialGenerationId(initialGenerationId);
+    if (initialGenerationId) {
+      setSelectedId(initialGenerationId);
+      setReadyModalOpen(true);
+    }
+  }
+
+  const [prevInitialVideoId, setPrevInitialVideoId] = useState(initialVideoId);
+  if (initialVideoId !== prevInitialVideoId) {
+    setPrevInitialVideoId(initialVideoId);
+    if (initialVideoId) {
+      setOpenVideoId(initialVideoId);
+    }
+  }
+
+  const handleVideosChange = useCallback((nextVideos: VideoItem[], nextLoading: boolean) => {
+    setCourseVideos(nextVideos);
+    setVideosLoading(nextLoading);
+    setNowMs(Date.now());
+  }, []);
+
+  const current = useMemo(
+    () => scopedGenerations.find((item) => item.id === selectedId) ?? scopedGenerations[0] ?? null,
+    [scopedGenerations, selectedId]
+  );
 
   const load = useCallback(async () => {
     try {
       const data = await fetchStudyLabData();
+      setNowMs(Date.now());
       setSources(data.lectures);
       setGenerations(data.generations);
-      setSelectedSource((previous) => data.lectures.some((lecture) => lecture.id === previous) ? previous : data.lectures[0]?.id ?? "");
-      setSelectedId(data.generations[0]?.id ?? "");
-      setEditedOutput(data.generations[0]?.output ? JSON.stringify(data.generations[0].output, null, 2) : "");
+      const nextSources = courseId ? data.lectures.filter((l) => l.course_id === courseId) : data.lectures;
+      const lecSet = new Set<string>([...(courseLectureIds ?? []), ...nextSources.map((s) => s.id)]);
+      const nextGens = courseId
+        ? data.generations.filter((g) => typeof g.input_metadata?.lectureId === "string" && lecSet.has(g.input_metadata.lectureId))
+        : data.generations;
+      setSelectedSource((previous) => nextSources.some((lecture) => lecture.id === previous) ? previous : nextSources[0]?.id ?? "");
+      setSelectedId((previous) => nextGens.some((g) => g.id === previous) ? previous : nextGens[0]?.id ?? "");
+      setEditedOutput(nextGens[0]?.output ? JSON.stringify(nextGens[0].output, null, 2) : "");
+      setVideoRefreshNonce((n) => n + 1);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "The study lab could not be loaded.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [courseId, courseLectureIds]);
 
   useEffect(() => {
     let active = true;
     fetchStudyLabData().then((data) => {
       if (!active) return;
+      setNowMs(Date.now());
       setSources(data.lectures);
       setGenerations(data.generations);
-      setSelectedSource(data.lectures[0]?.id ?? "");
-      setSelectedId(data.generations[0]?.id ?? "");
-      setEditedOutput(data.generations[0]?.output ? JSON.stringify(data.generations[0].output, null, 2) : "");
+      const nextSources = courseId ? data.lectures.filter((l) => l.course_id === courseId) : data.lectures;
+      const lecSet = new Set<string>([...(courseLectureIds ?? []), ...nextSources.map((s) => s.id)]);
+      const nextGens = courseId
+        ? data.generations.filter((g) => typeof g.input_metadata?.lectureId === "string" && lecSet.has(g.input_metadata.lectureId))
+        : data.generations;
+      setSelectedSource(nextSources[0]?.id ?? "");
+      setSelectedId(initialGenerationId && nextGens.some((g) => g.id === initialGenerationId) ? initialGenerationId : nextGens[0]?.id ?? "");
+      setEditedOutput(nextGens[0]?.output ? JSON.stringify(nextGens[0].output, null, 2) : "");
     }).catch((loadError: unknown) => {
       if (active) setError(loadError instanceof Error ? loadError.message : "The study lab could not be loaded.");
     }).finally(() => {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, []);
+  }, [courseId, courseLectureIds, initialGenerationId]);
 
   async function shareCurrentQuiz(generationId: string) {
     setShareLinkBusy(true);
@@ -371,7 +518,7 @@ export function AiStudyLab({
         setError("Choose a PDF, PowerPoint (.pptx), Word (.docx), or text document first.");
         return;
       }
-      if (videoSourceMode === "lecture" && !selectedSource) {
+      if (videoSourceMode === "lecture" && !activeSourceId) {
         setError("Select a source lecture first.");
         return;
       }
@@ -388,6 +535,7 @@ export function AiStudyLab({
           form.append("selectedDuration", videoDuration);
           form.append("themeId", videoThemeId);
           form.append("narratorVoice", narratorVoice);
+          if (courseId) form.append("courseId", courseId);
           response = await fetch("/api/video-studio", {
             method: "POST",
             body: form,
@@ -399,7 +547,8 @@ export function AiStudyLab({
             body: JSON.stringify({
               sourceType: videoSourceMode,
               topic: videoTopic.trim() || undefined,
-              lectureId: videoSourceMode === "lecture" ? selectedSource : undefined,
+              courseId: courseId || undefined,
+              lectureId: videoSourceMode === "lecture" ? activeSourceId : undefined,
               instructions: videoInstructions.trim() || undefined,
               selectedDuration: videoDuration,
               themeId: videoThemeId,
@@ -418,8 +567,13 @@ export function AiStudyLab({
         setVideoInstructions("");
         setVideoFile(null);
         if (videoFileInputRef.current) videoFileInputRef.current.value = "";
-        setNotice(`Video lesson "${data.video.title}" sent to Video Studio! Opening Video Studio...`);
-        onNavigate?.("video-studio", data.video.id);
+        setNotice(`Video lesson "${data.video.title}" started! Opening Recent generations...`);
+        setStudioSheetAction(null);
+        if (onVideoCreated) {
+          onVideoCreated(data.video.id);
+        } else {
+          onNavigate?.("video-studio", data.video.id);
+        }
       } catch (videoErr) {
         setError(videoErr instanceof Error ? videoErr.message : "Video lesson could not be generated.");
       } finally {
@@ -444,7 +598,7 @@ export function AiStudyLab({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action,
-          lectureId: selectedSource,
+          lectureId: activeSourceId,
           difficulty,
           questionType: action === "quiz" ? questionType : undefined,
           count: finalCount,
@@ -467,6 +621,8 @@ export function AiStudyLab({
       );
       setQuestion("");
       setInstructions("");
+      setStudioSheetAction(null);
+      onGeneratedStudyMaterial?.(data.generation.id);
     } catch (generationError) {
       setError(generationError instanceof Error ? generationError.message : "Study material could not be generated.");
     } finally {
@@ -502,16 +658,18 @@ export function AiStudyLab({
     }
   }
 
-  async function removeCurrent() {
-    if (!current) return;
+  async function removeGenerationById(id: string) {
     setError("");
     setSaving(true);
     try {
-      const response = await fetch(`/api/study-lab/${current.id}`, { method: "DELETE" });
+      const response = await fetch(`/api/study-lab/${id}`, { method: "DELETE" });
       if (!response.ok) throw new Error(await responseError(response, "The study material could not be deleted."));
-      const remaining = generations.filter((item) => item.id !== current.id);
+      const remaining = generations.filter((item) => item.id !== id);
       setGenerations(remaining);
-      selectGeneration(remaining[0]);
+      if (current?.id === id) {
+        selectGeneration(remaining[0]);
+        setReadyModalOpen(false);
+      }
       setNotice("Study material deleted.");
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : "The study material could not be deleted.");
@@ -520,54 +678,152 @@ export function AiStudyLab({
     }
   }
 
+  async function removeCurrent() {
+    if (!current) return;
+    await removeGenerationById(current.id);
+  }
+
+  async function handleVideoRetry(videoId: string) {
+    setVideoBusyId(videoId);
+    setError("");
+    try {
+      const res = await fetch(`/api/video-studio/${videoId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "retry-render" }),
+      });
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) throw new Error(data?.error || "Could not retry video render.");
+      await deleteCachedVideoEntry(videoId);
+      setVideoRefreshNonce((n) => n + 1);
+      setNotice("Re-queued video rendering.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not retry video render.");
+    } finally {
+      setVideoBusyId(null);
+    }
+  }
+
+  async function handleVideoDelete(videoId: string) {
+    setVideoBusyId(videoId);
+    setError("");
+    try {
+      const res = await fetch(`/api/video-studio/${videoId}`, { method: "DELETE" });
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) throw new Error(data?.error || "Could not delete video.");
+      await deleteCachedVideoEntry(videoId);
+      setCourseVideos((prev) => prev.filter((v) => v.id !== videoId));
+      if (openVideoId === videoId) setOpenVideoId("");
+      setVideoRefreshNonce((n) => n + 1);
+      setNotice("Video lesson deleted.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete video.");
+    } finally {
+      setVideoBusyId(null);
+    }
+  }
+
   const quizScore = current?.output && "questions" in current.output
     ? current.output.questions.reduce((score, item, index) => score + (isQuestionCorrect(answers[index], item) ? 1 : 0), 0)
     : 0;
 
-  return <div className="fade-up space-y-5">
-    <header>
-      <p className="text-[10px] font-black uppercase tracking-[.15em] text-[#7259e8]">AI STUDY LAB</p>
-      <h1 className="mt-1 text-[25px] font-black tracking-[-1.1px] text-[#17132d] sm:text-[29px]">Study from your lectures</h1>
-      <p className="mt-1.5 max-w-2xl text-[12px] leading-5 text-[#7d7789]">StudyStation retrieves relevant lecture content to ground each response, then uses the AI model’s reasoning and subject knowledge to explain and connect ideas. Review generated material against your class materials.</p>
-    </header>
+  const studioTiles = [
+    {
+      id: "quiz" as const,
+      label: "Practice Quiz",
+      subtitle: "MCQ, True/False, Fill-in & Short Answer",
+      icon: CircleHelp,
+      iconBg: "bg-[#e0f2fe] text-[#0284c7] dark:bg-[#082f49] dark:text-[#38bdf8]",
+    },
+    {
+      id: "flashcards" as const,
+      label: "Flashcards",
+      subtitle: "3D active-recall cards from your lectures",
+      icon: Layers3,
+      iconBg: "bg-[#fff3cd] text-[#d97706] dark:bg-[#451a03] dark:text-[#fbbf24]",
+    },
+    {
+      id: "video" as const,
+      label: "Video Lesson",
+      subtitle: "Animated, narrated slide lessons",
+      icon: Film,
+      iconBg: "bg-[#d1fae5] text-[#059669] dark:bg-[#064e3b] dark:text-[#34d399]",
+      badge: !videoEnabled ? "Soon" : undefined,
+    },
+  ];
 
-    {error && <p role="alert" className="rounded-xl bg-[#fff1ef] px-4 py-3 text-xs leading-5 text-[#a44e48]">{error}</p>}
-    {notice && <p role="status" className="rounded-xl bg-[#f1efff] px-4 py-3 text-xs font-semibold text-[#5b47bd]">{notice}</p>}
+  const unifiedEntries = useMemo(() => {
+    const genEntries = scopedGenerations.map((g) => {
+      const out = g.output;
+      const isQuiz = Boolean(out && "questions" in out);
+      const isCards = Boolean(out && "cards" in out);
+      const kind: "quiz" | "flashcards" | "document" = isQuiz ? "quiz" : isCards ? "flashcards" : "document";
+      const title =
+        out && "title" in out && typeof out.title === "string"
+          ? out.title
+          : isCards && g.input_metadata?.lectureTitle
+            ? `${g.input_metadata.lectureTitle} — Flashcards`
+            : g.input_metadata?.lectureTitle ?? actionLabels[g.input_metadata?.action ?? "summary"];
+      const countText =
+        out && "questions" in out
+          ? `${out.questions.length} ${out.questions.length === 1 ? "question" : "questions"}`
+          : out && "cards" in out
+            ? `${out.cards.length} ${out.cards.length === 1 ? "card" : "cards"}`
+            : actionLabels[g.input_metadata?.action ?? "summary"];
+      const parts = [
+        countText,
+        g.input_metadata?.lectureTitle,
+        formatRelativeTimeAgo(g.created_at, nowMs),
+      ].filter(Boolean);
+      return {
+        key: `gen-${g.id}`,
+        kind,
+        title,
+        subtitle: g.status !== "completed" ? `Generation failed · ${formatRelativeTimeAgo(g.created_at, nowMs)}` : parts.join(" · "),
+        createdAt: g.created_at,
+        failed: g.status !== "completed",
+        activeVideo: false,
+        generation: g,
+      };
+    });
 
-    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-      <section className="rounded-[24px] border border-[#e9e5ef] bg-white p-5 sm:p-6">
-        <div className="flex items-center gap-2"><span className="grid size-9 place-items-center rounded-xl bg-[#f0edff] text-[#7259e8]"><WandSparkles className="size-4" /></span><div><h2 className="text-[15px] font-extrabold">Create study material</h2><p className="mt-0.5 text-[10px] text-[#8a8494]">Grounded in your selected lecture, with AI reasoning for added clarity.</p></div></div>
+    const videoEntries = courseVideos.map((v) => {
+      const isActive = ["queued", "analyzing", "creating_lesson", "preparing_scenes", "generating_narration", "rendering", "saving"].includes(v.generationStatus);
+      const dur = formatShortVideoDuration(v.actualDurationSeconds);
+      const statusPart = isActive
+        ? v.generationStatus === "rendering"
+          ? `Rendering ${v.renderProgress}%`
+          : "Generating"
+        : v.generationStatus === "failed"
+          ? "Render failed"
+          : dur || "Video";
+      const parts = [
+        statusPart,
+        v.subject || "Video Lesson",
+        formatRelativeTimeAgo(v.createdAt, nowMs),
+      ].filter(Boolean);
+      return {
+        key: `vid-${v.id}`,
+        kind: "video" as const,
+        title: v.title,
+        subtitle: parts.join(" · "),
+        createdAt: v.createdAt,
+        failed: v.generationStatus === "failed",
+        activeVideo: isActive,
+        video: v,
+      };
+    });
 
-        {loading ? <div className="mt-6 flex items-center gap-2 text-xs font-semibold text-[#817b8e]"><LoaderCircle className="size-4 animate-spin" /> Loading your sources…</div>
-          : <>
-              <div className="mt-5 grid gap-2 sm:grid-cols-2">
-                {initialActions.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setAction(item)}
-                    className={`rounded-xl border p-3.5 text-left transition ${
-                      action === item
-                        ? "border-[#9a88ec] bg-[#f4f1ff] ring-1 ring-[#d9d1fb]"
-                        : "border-[#ebe7f0] hover:border-[#d0c8e8]"
-                    }`}
-                  >
-                    <span className="flex items-center justify-between gap-2 text-xs font-extrabold">
-                      <span>{actionLabels[item]}</span>
-                      {item === "video" && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#eeeaff] px-2 py-0.5 text-[9px] font-black text-[#654cd8]">
-                          <Film className="size-2.5" /> {videoEnabled ? "Video Studio" : "Coming soon"}
-                        </span>
-                      )}
-                    </span>
-                    <span className="mt-1 block text-[10px] leading-4 text-[#8a8494]">
-                      {actionDescriptions[item]}
-                    </span>
-                  </button>
-                ))}
-              </div>
+    return [...genEntries, ...videoEntries].sort(
+      (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+    );
+  }, [scopedGenerations, courseVideos, nowMs]);
 
-              {action === "video" ? (
+  const activeTileMeta = studioTiles.find((t) => t.id === studioSheetAction) ?? null;
+
+  const renderGenerationControls = () => (
+    loading ? <div className="mt-4 flex items-center gap-2 text-xs font-semibold text-[#817b8e]"><LoaderCircle className="size-4 animate-spin" /> Loading your sources…</div>
+      : action === "video" ? (
                 !videoEnabled ? (
                   <div className="mt-5 rounded-2xl border border-[#e4ddfa] bg-gradient-to-br from-[#faf8ff] via-white to-[#f3efff] p-6 text-center space-y-3">
                     <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-[#eeeaff] text-[#7259e8]">
@@ -731,12 +987,12 @@ export function AiStudyLab({
                   )}
 
                   {videoSourceMode === "lecture" && (
-                    sources.length === 0 ? (
+                    scopedSources.length === 0 ? (
                       <div className="rounded-2xl border border-dashed border-[#e3deeb] bg-[#fbfaff] px-4 py-5 text-center">
                         <BookOpen className="mx-auto size-5 text-[#9c91c2]" />
                         <p className="mt-2 text-xs font-extrabold">No completed lectures yet</p>
                         <p className="mt-1 text-[11px] text-[#8a8494]">
-                          Switch to Topic or Document above, or upload a lecture first.
+                          Switch to Topic or Document above, or add a lecture to this course first.
                         </p>
                       </div>
                     ) : (
@@ -745,11 +1001,11 @@ export function AiStudyLab({
                           SOURCE LECTURE
                           <span className="relative mt-1.5 block">
                             <select
-                              value={selectedSource}
+                              value={activeSourceId}
                               onChange={(event) => setSelectedSource(event.target.value)}
                               className="h-11 w-full appearance-none rounded-xl border border-[#e7e3ec] bg-white px-3 pr-9 text-xs font-semibold outline-none focus:border-[#aa9af0]"
                             >
-                              {sources.map((lecture) => (
+                              {scopedSources.map((lecture) => (
                                 <option key={lecture.id} value={lecture.id}>
                                   {lecture.title}
                                 </option>
@@ -902,22 +1158,24 @@ export function AiStudyLab({
                     )}
                   </button>
                   <p className="text-center text-[10px] text-[#8a8494]">
-                    Completed videos appear in <span className="font-bold text-[#7259e8]">Video Studio</span> where you can watch and download them.
+                    Completed videos appear in <span className="font-bold text-[#7259e8]">Recent generations</span> where you can watch and download them.
                   </p>
                 </div>
                 )
-              ) : sources.length === 0 ? (
+              ) : scopedSources.length === 0 ? (
                 <div className="mt-5 rounded-2xl border border-dashed border-[#e3deeb] bg-[#fbfaff] px-4 py-7 text-center">
                   <BookOpen className="mx-auto size-6 text-[#9c91c2]" />
                   <p className="mt-3 text-sm font-extrabold">No completed lecture transcripts yet</p>
                   <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-[#8a8494]">
-                    Upload and transcribe a lecture in Notes library first, or select <span className="font-bold text-[#7259e8]">Video lesson</span> above to generate from any topic or PDF/PPTX/DOCX.
+                    {courseId
+                      ? "Add and transcribe a lecture in this course’s Lectures tab first before generating quizzes or flashcards."
+                      : "Upload and transcribe a lecture first, or choose Video Lesson to generate from any topic or document."}
                   </p>
                 </div>
               ) : (
                 <>
                   <label className="mt-5 block text-[10px] font-extrabold text-[#5d5768]">SOURCE LECTURE
-                    <span className="relative mt-1.5 block"><select value={selectedSource} onChange={(event) => setSelectedSource(event.target.value)} className="h-11 w-full appearance-none rounded-xl border border-[#e7e3ec] bg-white px-3 pr-9 text-xs font-semibold outline-none focus:border-[#aa9af0]">{sources.map((lecture) => <option key={lecture.id} value={lecture.id}>{lecture.title}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3 top-3 size-4 text-[#8a8494]" /></span>
+                    <span className="relative mt-1.5 block"><select value={activeSourceId} onChange={(event) => setSelectedSource(event.target.value)} className="h-11 w-full appearance-none rounded-xl border border-[#e7e3ec] bg-white px-3 pr-9 text-xs font-semibold outline-none focus:border-[#aa9af0]">{scopedSources.map((lecture) => <option key={lecture.id} value={lecture.id}>{lecture.title}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3 top-3 size-4 text-[#8a8494]" /></span>
                   </label>
 
                   <div className={`mt-4 grid gap-3 ${action === "quiz" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
@@ -1006,17 +1264,549 @@ export function AiStudyLab({
                   <label className="mt-4 block text-[10px] font-extrabold text-[#5d5768]">OPTIONAL INSTRUCTIONS
                     <input value={instructions} onChange={(event) => setInstructions(event.target.value)} maxLength={1000} placeholder="Focus on definitions, examples, or a particular topic" className="mt-1.5 h-10 w-full rounded-xl border border-[#e7e3ec] px-3 text-xs font-medium outline-none focus:border-[#aa9af0]" />
                   </label>
-                  <button type="button" disabled={generating || !selectedSource} onClick={() => void generate()} className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#7259e8] text-xs font-extrabold text-white transition hover:bg-[#8069ed] disabled:cursor-not-allowed disabled:opacity-60">{generating ? <><LoaderCircle className="size-4 animate-spin" /> Creating your material…</> : <><Sparkles className="size-4" /> Generate and save</>}</button>
+                  <button type="button" disabled={generating || !activeSourceId} onClick={() => void generate()} className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#7259e8] text-xs font-extrabold text-white transition hover:bg-[#8069ed] disabled:cursor-not-allowed disabled:opacity-60">{generating ? <><LoaderCircle className="size-4 animate-spin" /> Creating your material…</> : <><Sparkles className="size-4" /> Generate and save</>}</button>
                   <p className="mt-3 text-center text-[9px] leading-4 text-[#9993a0]">Limit: 20 generations per hour. Source text is limited to 24,000 characters per request.</p>
                 </>
-              )}
-            </>}
-      </section>
+              )
+  );
 
+  return <div className="fade-up space-y-5">
+    {displayMode === "all" && (
+      <header>
+        <p className="text-[10px] font-black uppercase tracking-[.15em] text-[#7259e8]">AI STUDY LAB</p>
+        <h1 className="mt-1 text-[25px] font-black tracking-[-1.1px] text-[#17132d] sm:text-[29px]">Study from your lectures</h1>
+        <p className="mt-1.5 max-w-2xl text-[12px] leading-5 text-[#7d7789]">StudyStation retrieves relevant lecture content to ground each response, then uses the AI model’s reasoning and subject knowledge to explain and connect ideas. Review generated material against your class materials.</p>
+      </header>
+    )}
+
+    {displayMode !== "studio" && error && <p role="alert" className="rounded-xl bg-[#fff1ef] px-4 py-3 text-xs leading-5 text-[#a44e48]">{error}</p>}
+    {displayMode !== "studio" && notice && <p role="status" className="rounded-xl bg-[#f1efff] px-4 py-3 text-xs font-semibold text-[#5b47bd]">{notice}</p>}
+
+    <div className={displayMode === "all" ? "grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]" : "space-y-5"}>
+      {displayMode === "studio" && (
+        <>
+          <div className="grid grid-cols-1 gap-2.5">
+            {studioTiles.map((tile) => {
+              const Icon = tile.icon;
+              return (
+                <button
+                  key={tile.id}
+                  type="button"
+                  onClick={() => {
+                    setError("");
+                    setNotice("");
+                    setAction(tile.id);
+                    setStudioSheetAction(tile.id);
+                  }}
+                  className="group flex w-full items-center gap-3.5 rounded-2xl border border-[#e8e4f1] bg-[#fbfaff] px-4 py-3.5 text-left transition hover:border-[#cfc5f3] hover:bg-white hover:shadow-sm active:scale-[0.99]"
+                >
+                  <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${tile.iconBg}`}>
+                    <Icon className="size-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-extrabold text-[#17132d] sm:text-sm">
+                      {tile.label}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] font-medium text-[#7d7789]">
+                      {tile.subtitle}
+                    </span>
+                  </span>
+                  {tile.badge && (
+                    <span className="shrink-0 rounded-full bg-[#eeeaff] px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-[#5e47c4]">
+                      {tile.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {studioSheetAction && activeTileMeta && (
+            <div
+              className="fixed inset-0 z-[105] flex items-end justify-center bg-[#17132d]/55 backdrop-blur-sm sm:items-center sm:p-4"
+              role="presentation"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget && !generating) {
+                  setStudioSheetAction(null);
+                }
+              }}
+            >
+              <section
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="studio-sheet-title"
+                className="studio-sheet-enter flex max-h-[90vh] w-full flex-col overflow-hidden rounded-t-[28px] border border-[#e9e5ef] bg-white shadow-2xl sm:max-w-xl sm:rounded-[28px]"
+              >
+                <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-[#ded8ea] sm:hidden" />
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#eeeaf4] px-5 py-3.5 sm:px-6 sm:py-4">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${activeTileMeta.iconBg}`}>
+                      <activeTileMeta.icon className="size-4.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 id="studio-sheet-title" className="truncate text-sm font-black text-[#17132d] sm:text-base">
+                        {activeTileMeta.label}
+                      </h2>
+                      <p className="truncate text-[10px] text-[#7d7789]">
+                        {actionDescriptions[studioSheetAction]}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={generating}
+                    onClick={() => setStudioSheetAction(null)}
+                    aria-label="Close"
+                    className="grid size-8 shrink-0 place-items-center rounded-xl border border-[#e6e2eb] bg-[#faf9fd] text-[#5f586d] hover:bg-[#f2effa] disabled:opacity-40"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+
+                <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-4 sm:px-6">
+                  {error && <p role="alert" className="mb-4 rounded-xl bg-[#fff1ef] px-4 py-3 text-xs leading-5 text-[#a44e48]">{error}</p>}
+                  {notice && <p role="status" className="mb-4 rounded-xl bg-[#f1efff] px-4 py-3 text-xs font-semibold text-[#5b47bd]">{notice}</p>}
+                  {renderGenerationControls()}
+                </div>
+              </section>
+            </div>
+          )}
+        </>
+      )}
+
+      {displayMode === "all" && (
+      <section className="rounded-[24px] border border-[#e9e5ef] bg-white p-5 sm:p-6">
+        <div className="flex items-center gap-2"><span className="grid size-9 place-items-center rounded-xl bg-[#f0edff] text-[#7259e8]"><WandSparkles className="size-4" /></span><div><h2 className="text-[15px] font-extrabold">Create study material</h2><p className="mt-0.5 text-[10px] text-[#8a8494]">Grounded in your selected lecture, with AI reasoning for added clarity.</p></div></div>
+        <div className="mt-5 grid gap-2 sm:grid-cols-2">
+          {initialActions.map((item) => (
+            <button
+              key={item}
+              type="button"
+              onClick={() => setAction(item)}
+              className={`rounded-xl border p-3.5 text-left transition ${
+                action === item
+                  ? "border-[#9a88ec] bg-[#f4f1ff] ring-1 ring-[#d9d1fb]"
+                  : "border-[#ebe7f0] hover:border-[#d0c8e8]"
+              }`}
+            >
+              <span className="flex items-center justify-between gap-2 text-xs font-extrabold">
+                <span>{actionLabels[item]}</span>
+                {item === "video" && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#eeeaff] px-2 py-0.5 text-[9px] font-black text-[#654cd8]">
+                    <Film className="size-2.5" /> {videoEnabled ? "Video Studio" : "Coming soon"}
+                  </span>
+                )}
+              </span>
+              <span className="mt-1 block text-[10px] leading-4 text-[#8a8494]">
+                {actionDescriptions[item]}
+              </span>
+            </button>
+          ))}
+        </div>
+        {renderGenerationControls()}
+      </section>
+      )}
+
+      {displayMode === "recent" && (
+        <>
+          <VideoStudio
+            embedded
+            hideLibrary
+            courseId={courseId}
+            courseLectureIds={courseLectureIds}
+            initialVideoId={openVideoId}
+            refreshNonce={videoRefreshNonce}
+            videoStudioEnabled={videoStudioEnabled}
+            onClosePlayer={() => setOpenVideoId("")}
+            onVideosChange={handleVideosChange}
+          />
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-[#756f82]">
+                {unifiedEntries.length} generation{unifiedEntries.length === 1 ? "" : "s"}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  setError("");
+                  void load();
+                }}
+                disabled={loading}
+                className="grid size-8 place-items-center rounded-lg border border-[#ebe7f0] text-[#777180] hover:bg-[#f8f6fb]"
+                aria-label="Refresh generations"
+              >
+                <RotateCcw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+              </button>
+            </div>
+
+            {loading && videosLoading && unifiedEntries.length === 0 ? (
+              <div className="flex items-center gap-2 py-6 text-xs font-semibold text-[#817b8e]">
+                <LoaderCircle className="size-4 animate-spin" /> Loading generations…
+              </div>
+            ) : unifiedEntries.length === 0 ? (
+              <div className="rounded-2xl bg-[#fbfaff] px-4 py-8 text-center">
+                <p className="text-xs leading-5 text-[#8a8494]">
+                  Generated quizzes, flashcards, and video lessons for this course will appear here.
+                </p>
+                {onSwitchToStudio && (
+                  <button
+                    type="button"
+                    onClick={onSwitchToStudio}
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#7259e8] px-4 py-2 text-xs font-extrabold text-white"
+                  >
+                    <Sparkles className="size-3.5" /> Open Studio
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {unifiedEntries.map((entry) => {
+                  const iconStyle =
+                    entry.kind === "quiz"
+                      ? { Icon: CircleHelp, cls: "bg-[#e0f2fe] text-[#0284c7] dark:bg-[#082f49] dark:text-[#38bdf8]" }
+                      : entry.kind === "flashcards"
+                        ? { Icon: Layers3, cls: "bg-[#fff3cd] text-[#d97706] dark:bg-[#451a03] dark:text-[#fbbf24]" }
+                        : entry.kind === "video"
+                          ? { Icon: Film, cls: "bg-[#d1fae5] text-[#059669] dark:bg-[#064e3b] dark:text-[#34d399]" }
+                          : { Icon: BookOpen, cls: "bg-[#eeeaff] text-[#7259e8] dark:bg-[#2a2448] dark:text-[#b9a8ff]" };
+                  const RowIcon = iconStyle.Icon;
+                  const isHighlighted =
+                    ("generation" in entry && readyModalOpen && current?.id === entry.generation?.id) ||
+                    ("video" in entry && openVideoId === entry.video?.id) ||
+                    openMenuKey === entry.key;
+
+                  const openRow = () => {
+                    if ("video" in entry && entry.video) {
+                      setOpenVideoId(entry.video.id);
+                      return;
+                    }
+                    if ("generation" in entry && entry.generation) {
+                      const gen = entry.generation;
+                      selectGeneration(gen);
+                      if (gen.output && "cards" in gen.output) {
+                        setActiveCardIndex(0);
+                        setActiveCardFlipped(false);
+                        setActiveCardsMastered(0);
+                        setFlashcardsFullscreen(true);
+                      } else if (gen.output && !("questions" in gen.output)) {
+                        setDocumentModalOpen(true);
+                      } else {
+                        setReadyModalOpen(true);
+                      }
+                    }
+                  };
+
+                  return (
+                    <div
+                      key={entry.key}
+                      className={`relative flex items-center gap-3 rounded-2xl px-3 py-2.5 transition ${
+                        isHighlighted
+                          ? "bg-[#f3f0ff] ring-1 ring-[#ded6fb]"
+                          : "hover:bg-[#f7f5fc]"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={openRow}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      >
+                        <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${iconStyle.cls}`}>
+                          <RowIcon className="size-[18px]" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13px] font-extrabold text-[#17132d] sm:text-sm">
+                            {entry.title}
+                          </span>
+                          <span className={`mt-0.5 block truncate text-[11px] font-medium ${entry.failed ? "text-[#b4413c]" : "text-[#7d7789]"}`}>
+                            {entry.subtitle}
+                          </span>
+                        </span>
+                      </button>
+
+                      {entry.kind === "video" && "video" in entry && entry.video && (
+                        <button
+                          type="button"
+                          onClick={() => setOpenVideoId(entry.video!.id)}
+                          aria-label={`Play ${entry.title}`}
+                          className="grid size-8 shrink-0 place-items-center rounded-full text-[#3b3450] transition hover:bg-[#eeeaff] hover:text-[#7259e8]"
+                        >
+                          {entry.activeVideo ? (
+                            <LoaderCircle className="size-4 animate-spin text-[#059669]" />
+                          ) : (
+                            <Play className="size-4" />
+                          )}
+                        </button>
+                      )}
+
+                      <div
+                        className="relative shrink-0"
+                        onMouseDown={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setOpenMenuKey((prev) => (prev === entry.key ? null : entry.key))}
+                          aria-label={`More actions for ${entry.title}`}
+                          aria-expanded={openMenuKey === entry.key}
+                          className="grid size-8 place-items-center rounded-full text-[#6e6a7e] transition hover:bg-[#efeafd] hover:text-[#17132d]"
+                        >
+                          <MoreVertical className="size-4" />
+                        </button>
+
+                        {openMenuKey === entry.key && (
+                          <div
+                            role="menu"
+                            className="glass-panel absolute right-0 top-9 z-40 w-44 overflow-hidden rounded-2xl border border-[#e7e2f2] bg-white p-1.5 shadow-xl"
+                          >
+                            {"video" in entry && entry.video ? (
+                              <>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuKey(null);
+                                    setOpenVideoId(entry.video!.id);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-[#17132d] hover:bg-[#f5f2ff]"
+                                >
+                                  <Play className="size-3.5 text-[#059669]" /> Watch video
+                                </button>
+                                {entry.video.downloadUrl && entry.video.generationStatus === "completed" && (
+                                  <a
+                                    href={entry.video.downloadUrl}
+                                    download
+                                    role="menuitem"
+                                    onClick={() => setOpenMenuKey(null)}
+                                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-[#17132d] hover:bg-[#f5f2ff]"
+                                  >
+                                    <Download className="size-3.5 text-[#7259e8]" /> Download MP4
+                                  </a>
+                                )}
+                                {entry.video.generationStatus === "failed" && (
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    disabled={videoBusyId === entry.video.id}
+                                    onClick={() => {
+                                      setOpenMenuKey(null);
+                                      void handleVideoRetry(entry.video!.id);
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-[#17132d] hover:bg-[#f5f2ff]"
+                                  >
+                                    <RefreshCw className="size-3.5 text-[#7259e8]" /> Retry render
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  disabled={videoBusyId === entry.video.id}
+                                  onClick={() => {
+                                    setOpenMenuKey(null);
+                                    void handleVideoDelete(entry.video!.id);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-[#b4413c] hover:bg-[#fff1ef]"
+                                >
+                                  <Trash2 className="size-3.5" /> Delete
+                                </button>
+                              </>
+                            ) : "generation" in entry && entry.generation ? (
+                              <>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuKey(null);
+                                    openRow();
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-[#17132d] hover:bg-[#f5f2ff]"
+                                >
+                                  <Play className="size-3.5 text-[#7259e8]" /> Open
+                                </button>
+                                {entry.kind === "quiz" && (
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenMenuKey(null);
+                                      selectGeneration(entry.generation);
+                                      setReadyModalOpen(true);
+                                      void shareCurrentQuiz(entry.generation!.id);
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-[#17132d] hover:bg-[#f5f2ff]"
+                                  >
+                                    <Share2 className="size-3.5 text-[#0284c7]" /> Share quiz
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuKey(null);
+                                    selectGeneration(entry.generation);
+                                    setEditedOutput(entry.generation?.output ? JSON.stringify(entry.generation.output, null, 2) : "");
+                                    setEditing(true);
+                                    setReadyModalOpen(true);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-[#17132d] hover:bg-[#f5f2ff]"
+                                >
+                                  <Save className="size-3.5 text-[#7d7789]" /> Edit JSON
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  disabled={saving}
+                                  onClick={() => {
+                                    setOpenMenuKey(null);
+                                    void removeGenerationById(entry.generation!.id);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-[#b4413c] hover:bg-[#fff1ef]"
+                                >
+                                  <Trash2 className="size-3.5" /> Delete
+                                </button>
+                              </>
+                            ) : null}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {readyModalOpen && current && (
+            <div
+              className="fixed inset-0 z-[105] flex items-end justify-center bg-[#17132d]/55 backdrop-blur-sm sm:items-center sm:p-4"
+              role="presentation"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) setReadyModalOpen(false);
+              }}
+            >
+              <section
+                role="dialog"
+                aria-modal="true"
+                className="studio-sheet-enter flex max-h-[90vh] w-full flex-col overflow-hidden rounded-t-[28px] border border-[#e9e5ef] bg-white shadow-2xl sm:max-w-lg sm:rounded-[28px]"
+              >
+                <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-[#ded8ea] sm:hidden" />
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#eeeaf4] px-5 py-3.5 sm:px-6">
+                  <div className="min-w-0">
+                    <p className="text-[9px] font-black uppercase tracking-[.12em] text-[#7259e8]">
+                      {actionLabels[current.input_metadata?.action ?? "summary"]}
+                    </p>
+                    <h3 className="truncate text-sm font-black text-[#17132d]">
+                      {current.output && "title" in current.output ? current.output.title : current.input_metadata?.lectureTitle}
+                    </h3>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => {
+                        setEditedOutput(JSON.stringify(current.output, null, 2));
+                        setEditing((v) => !v);
+                      }}
+                      className="rounded-lg border border-[#e9e5ef] px-2.5 py-1.5 text-[10px] font-extrabold text-[#5d5768]"
+                    >
+                      {editing ? "Cancel" : "Edit"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReadyModalOpen(false)}
+                      aria-label="Close"
+                      className="grid size-8 place-items-center rounded-xl border border-[#e6e2eb] bg-[#faf9fd] text-[#5f586d]"
+                    >
+                      <X className="size-4" />
+                    </button>
+                  </div>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-3 sm:px-6">
+                  {editing ? (
+                    <div className="mt-2">
+                      <textarea
+                        value={editedOutput}
+                        onChange={(event) => setEditedOutput(event.target.value)}
+                        rows={14}
+                        aria-label="Edit generated study material JSON"
+                        className="w-full rounded-xl border border-[#e7e3ec] p-3 font-mono text-[10px] leading-4 outline-none focus:border-[#aa9af0]"
+                      />
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void saveEdit()}
+                        className="mt-2 flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-[#17132d] text-[10px] font-extrabold text-white disabled:opacity-60"
+                      >
+                        {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : <Save className="size-3.5" />} Save edits
+                      </button>
+                    </div>
+                  ) : current.output && "questions" in current.output ? (
+                    <QuizReadyCard
+                      generation={current}
+                      quizMode={quizMode}
+                      setQuizMode={setQuizMode}
+                      timedDurationMinutes={timedDurationMinutes}
+                      setTimedDurationMinutes={setTimedDurationMinutes}
+                      onStartQuiz={() => {
+                        setReadyModalOpen(false);
+                        if (quizMode === "test") {
+                          setTestTimeLeftSeconds(timedDurationMinutes * 60);
+                          setTestTimerRunning(true);
+                        } else {
+                          setTestTimerRunning(false);
+                        }
+                        setQuizFullscreen(true);
+                      }}
+                      onGoToQuizzes={onNavigate ? () => onNavigate("quizzes") : undefined}
+                    />
+                  ) : current.output && "cards" in current.output ? (
+                    <FlashcardsReadyCard
+                      generation={current}
+                      onStartFlashcards={() => {
+                        setReadyModalOpen(false);
+                        setActiveCardIndex(0);
+                        setActiveCardFlipped(false);
+                        setActiveCardsMastered(0);
+                        setFlashcardsFullscreen(true);
+                      }}
+                      onGoToFlashcards={onNavigate ? () => onNavigate("flashcards") : undefined}
+                    />
+                  ) : (
+                    <DocumentReadyCard
+                      generation={current}
+                      onPreview={() => {
+                        setReadyModalOpen(false);
+                        setDocumentModalOpen(true);
+                      }}
+                    />
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
+        </>
+      )}
+
+      {displayMode === "all" && (
       <section className="rounded-[24px] border border-[#e9e5ef] bg-white p-5 sm:p-6">
         <div className="flex items-center justify-between gap-2"><div><p className="text-[9px] font-black uppercase tracking-[.12em] text-[#9a94a3]">Your library</p><h2 className="mt-1 text-[15px] font-extrabold">Recent generations</h2></div><button type="button" onClick={() => {setLoading(true); setError(""); void load();}} disabled={loading} className="grid size-8 place-items-center rounded-lg border border-[#ebe7f0] text-[#777180] hover:bg-[#f8f6fb]" aria-label="Refresh generations"><RotateCcw className={`size-3.5 ${loading ? "animate-spin" : ""}`} /></button></div>
-        {generations.length ? <div className="mt-4 max-h-[340px] space-y-1 overflow-y-auto">{generations.map((generation) => <button key={generation.id} type="button" onClick={() => selectGeneration(generation)} className={`w-full rounded-xl px-3 py-2.5 text-left ${generation.id === selectedId ? "bg-[#f3f0ff]" : "hover:bg-[#faf9fc]"}`}><span className="block truncate text-[11px] font-extrabold">{generation.output && "title" in generation.output ? generation.output.title : generation.input_metadata?.lectureTitle ?? actionLabels[generation.input_metadata?.action ?? "summary"]}</span><span className="mt-1 flex items-center justify-between gap-2 text-[9px] text-[#918b99]"><span>{actionLabels[generation.input_metadata?.action ?? "summary"]}</span><span>{new Date(generation.created_at).toLocaleDateString()}</span></span>{generation.status !== "completed" && <span className="mt-1 block text-[9px] font-bold text-[#b26a2c]">Generation failed. Try again.</span>}</button>)}</div>
-          : <p className="mt-4 rounded-xl bg-[#fbfaff] px-3 py-5 text-center text-[11px] leading-5 text-[#8a8494]">Generated summaries, questions, and practice materials will appear here.</p>}
+        {loading ? (
+          <div className="mt-4 flex items-center gap-2 text-xs font-semibold text-[#817b8e]"><LoaderCircle className="size-4 animate-spin" /> Loading recent generations…</div>
+        ) : scopedGenerations.length ? <div className="mt-4 max-h-[340px] space-y-1 overflow-y-auto">{scopedGenerations.map((generation) => <button key={generation.id} type="button" onClick={() => selectGeneration(generation)} className={`w-full rounded-xl px-3 py-2.5 text-left ${generation.id === current?.id ? "bg-[#f3f0ff]" : "hover:bg-[#faf9fc]"}`}><span className="block truncate text-[11px] font-extrabold">{generation.output && "title" in generation.output ? generation.output.title : generation.input_metadata?.lectureTitle ?? actionLabels[generation.input_metadata?.action ?? "summary"]}</span><span className="mt-1 flex items-center justify-between gap-2 text-[9px] text-[#918b99]"><span>{actionLabels[generation.input_metadata?.action ?? "summary"]}</span><span>{new Date(generation.created_at).toLocaleDateString()}</span></span>{generation.status !== "completed" && <span className="mt-1 block text-[9px] font-bold text-[#b26a2c]">Generation failed. Try again.</span>}</button>)}</div>
+          : (
+            <div className="mt-4 rounded-xl bg-[#fbfaff] px-3 py-6 text-center">
+              <p className="text-[11px] leading-5 text-[#8a8494]">Generated flashcards, quizzes, and study materials for this course will appear here.</p>
+              {onSwitchToStudio && (
+                <button
+                  type="button"
+                  onClick={onSwitchToStudio}
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#7259e8] px-3.5 py-2 text-[11px] font-extrabold text-white"
+                >
+                  <Sparkles className="size-3.5" /> Open Studio
+                </button>
+              )}
+            </div>
+          )}
 
         {current && <div className="mt-5 border-t border-[#eeeaf2] pt-4">
           <div className="flex items-start justify-between gap-3"><div><p className="text-[9px] font-black uppercase tracking-[.1em] text-[#8e8796]">{actionLabels[current.input_metadata?.action ?? "summary"]}</p><h3 className="mt-1 text-sm font-extrabold">{current.output && "title" in current.output ? current.output.title : current.input_metadata?.lectureTitle}</h3><p className="mt-1 text-[9px] text-[#9993a0]">Source: {current.input_metadata?.lectureTitle ?? "Lecture"}{current.input_metadata?.sourceTruncated ? " · source excerpt" : ""}</p></div><div className="flex shrink-0 gap-1"><button type="button" disabled={saving} onClick={() => {setEditedOutput(JSON.stringify(current.output, null, 2)); setEditing((value) => !value);}} className="rounded-lg border border-[#e9e5ef] px-2 py-1.5 text-[9px] font-extrabold text-[#5d5768] disabled:opacity-50">{editing ? "Cancel" : "Edit"}</button><button type="button" disabled={saving} onClick={() => void removeCurrent()} className="grid size-7 place-items-center rounded-lg text-[#aa625c] hover:bg-[#fff1ef] disabled:opacity-50" aria-label="Delete study material"><Trash2 className="size-3.5" /></button></div></div>
@@ -1059,8 +1849,7 @@ export function AiStudyLab({
             )}
         </div>}
       </section>
-
-      {/* Blurred background preview modal for summaries, explanations, answers, and simplifications */}
+      )}
       {documentModalOpen && current?.output && (
         <div
           className="fixed inset-0 z-[120] flex items-center justify-center bg-[#17132d]/60 backdrop-blur-md p-4 sm:p-6"
@@ -1118,7 +1907,7 @@ export function AiStudyLab({
                 {quizMode === "test" ? "Timed Test Mode" : "Practice Quiz"}
               </p>
               <h2 className="truncate text-sm font-black text-[#17132d] sm:text-base">
-                {current.input_metadata?.action === "quiz" ? "Quiz" : "Practice"} · {sources.find((s) => s.id === current.input_metadata?.lectureId)?.title ?? "Lecture"}
+                {current.input_metadata?.action === "quiz" ? "Quiz" : "Practice"} · {scopedSources.find((s) => s.id === current.input_metadata?.lectureId)?.title ?? current.input_metadata?.lectureTitle ?? "Lecture"}
               </h2>
             </div>
             <div className="flex shrink-0 items-center gap-2">

@@ -1672,3 +1672,57 @@ html[data-theme="dark"] .workspace-shell .festive-snow-btn {
   border-color: #3b3750 !important;
   color: #93c5fd !important;
 }
+
+/* Course segmented pill bar & Studio bottom-sheet animations */
+.course-pill-track {
+  background-color: #f3f0f9;
+  border: 1px solid #e7e2f2;
+}
+
+.course-pill-active {
+  background-color: #ffffff;
+  color: #17132d;
+  box-shadow: 0 2px 8px rgba(23, 19, 45, 0.08);
+}
+
+.course-pill-idle {
+  color: #716a82;
+}
+
+.course-pill-idle:hover {
+  color: #17132d;
+}
+
+html[data-theme="dark"] .workspace-shell .course-pill-track {
+  background-color: #14121d !important;
+  border-color: #2f2c3d !important;
+}
+
+html[data-theme="dark"] .workspace-shell .course-pill-active {
+  background-color: #2a263b !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+html[data-theme="dark"] .workspace-shell .course-pill-idle {
+  color: #9c95ad !important;
+}
+
+html[data-theme="dark"] .workspace-shell .course-pill-idle:hover {
+  color: #ffffff !important;
+}
+
+@keyframes studio-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.studio-sheet-enter {
+  animation: studio-sheet-up 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}

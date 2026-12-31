@@ -29,53 +29,9 @@ function buildTourSteps(videoEnabled: boolean): TourStep[] {
     target: "courses",
     view: "courses",
     title: "My Courses",
-    body: "Keep every module organized in one place. Lectures, AI notes, tasks, and revision materials stay grouped by course.",
-  },
-  {
-    id: "notes",
-    target: "notes",
-    view: "notes",
-    title: "Notes Library",
-    body: "Record or upload lectures, open structured AI notes immediately, read in wide full-screen mode, and export PDFs.",
-  },
-  {
-    id: "flashcards",
-    target: "flashcards",
-    view: "flashcards",
-    title: "Flashcards",
-    body: "Review animated 3D flip cards built from your lectures with spaced repetition and confidence tracking.",
-  },
-  {
-    id: "quizzes",
-    target: "quizzes",
-    view: "quizzes",
-    title: "Practice Quizzes",
-    body: "Take untimed or custom-timed practice tests in wide full-screen mode with instant grading and answer explanations.",
-  },
-  {
-    id: "study-lab",
-    target: "study-lab",
-    view: "study-lab",
-    title: "AI Study Lab",
     body: videoEnabled
-      ? "Generate flashcards, quizzes, or narrated HD AI video lessons from your lectures."
-      : "Generate flashcards and practice quizzes from your lectures. Video lessons are in early access.",
-  },
-  {
-    id: "video-studio",
-    target: "video-studio",
-    view: "video-studio",
-    title: "Video Studio",
-    body: videoEnabled
-      ? "Watch, replay, and download your generated study videos—saved for crisp, instant playback."
-      : "Early access — narrated lesson videos unlock here once an admin enables Video Studio for your account.",
-  },
-  {
-    id: "groups",
-    target: "study-groups",
-    view: "study-groups",
-    title: "Study Groups",
-    body: "Create or join peer groups, share study resources, chat, and start live study calls without leaving StudyStation.",
+      ? "Open any course for Lectures, Generations, and Studio — generate flashcards, quizzes, and narrated AI video lessons in one workspace."
+      : "Open any course for Lectures, Generations, and Studio — organize lecture notes and generate flashcards and practice quizzes inside each course.",
   },
   {
     id: "planner",
@@ -91,11 +47,17 @@ function buildTourSteps(videoEnabled: boolean): TourStep[] {
     title: "Ask StudyStation",
     body: "Chat anytime with your 24/7 AI tutor grounded directly in your uploaded courses, lectures, and notes.",
   },
+  {
+    id: "groups",
+    target: "study-groups",
+    view: "study-groups",
+    title: "Study Groups",
+    body: "Create or join peer groups, share study resources, chat, and start live study calls without leaving StudyStation.",
+  },
   ];
 }
 
 type Rect = { top: number; left: number; width: number; height: number };
-type SidebarBounds = { right: number; bottom: number } | null;
 type Phase = "welcome" | "steps";
 
 function storageKey(userId?: string | null) {
@@ -158,9 +120,7 @@ export function AppTour({
   const [phase, setPhase] = useState<Phase>("welcome");
   const [stepIndex, setStepIndex] = useState(0);
   const [targetRect, setTargetRect] = useState<Rect | null>(null);
-  const [sidebarBounds, setSidebarBounds] = useState<SidebarBounds>(null);
   const [viewport, setViewport] = useState<{ w: number; h: number }>({ w: 1280, h: 720 });
-  const [cardHeight, setCardHeight] = useState(250);
   const cardRef = useRef<HTMLDivElement | null>(null);
 
   const step = TOUR_STEPS[stepIndex];
@@ -169,32 +129,20 @@ export function AppTour({
   const greetingName = !rawName || /^studystation$/i.test(rawName) ? "there" : rawName;
 
   const measure = useCallback(() => {
-    setViewport({ w: window.innerWidth, h: window.innerHeight });
-
-    if (cardRef.current) {
-      setCardHeight(cardRef.current.offsetHeight);
-    }
-
-    const aside = document.querySelector<HTMLElement>("aside");
-    if (aside) {
-      const aRect = aside.getBoundingClientRect();
-      if (aRect.right > 40 && aRect.width > 120) {
-        setSidebarBounds({ right: aRect.right, bottom: aRect.bottom });
-      } else {
-        setSidebarBounds(null);
-      }
-    } else {
-      setSidebarBounds(null);
-    }
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    setViewport({ w: vw, h: vh });
 
     if (phase !== "steps" || !step) return;
-    const el = document.querySelector<HTMLElement>(`[data-tour-id="${step.target}"]`);
+    const isMobile = vw < 1024;
+    const el = isMobile
+      ? document.querySelector<HTMLElement>(`[data-tour-id="mobile-${step.target}"]`)
+      : document.querySelector<HTMLElement>(`[data-tour-id="${step.target}"]`);
     if (!el) {
       setTargetRect(null);
       return;
     }
 
-    el.scrollIntoView({ block: "center", inline: "nearest", behavior: "auto" });
     const rect = el.getBoundingClientRect();
     setTargetRect({
       top: rect.top,
@@ -302,28 +250,20 @@ export function AppTour({
 
     const vw = viewport.w;
     const vh = viewport.h;
-    const estHeight = Math.max(220, Math.min(cardHeight || 260, vh - 40));
 
-    // Reserve safe sidebar corridor so the walkthrough card NEVER overlaps sidebar tabs.
-    const sidebarRight = sidebarBounds?.right ?? (vw >= 1024 ? 252 : 0);
-    const spaceRightOfSidebar = vw - sidebarRight - 24;
-
-    // On phones the open drawer leaves little room beside it — prefer centered overlay card.
-    if (targetRect && sidebarRight > 40 && spaceRightOfSidebar >= 280 && vw >= 640) {
-      const cardWidth = Math.min(370, spaceRightOfSidebar - 16);
-      const left = Math.round(sidebarRight + 20);
-      const bottomSafeMargin = vw < 1024 ? 88 : 20;
-      const maxTop = Math.max(16, vh - estHeight - bottomSafeMargin);
-      const desiredTop = targetRect.top - 18;
+    // Desktop top-bar placement: dock cleanly just below the highlighted top navigation tab
+    if (targetRect && vw >= 1024 && targetRect.top < 120) {
+      const cardWidth = 370;
+      const clampedLeft = Math.max(20, Math.min(vw - cardWidth - 20, Math.round(targetRect.left + targetRect.width / 2 - cardWidth / 2)));
       return {
-        top: Math.max(16, Math.min(desiredTop, maxTop)),
-        left,
+        top: Math.round(targetRect.top + targetRect.height + 18),
+        left: clampedLeft,
         width: cardWidth,
         transform: "none",
       };
     }
 
-    // Fallback for narrow portrait phones (< ~530px where sidebar occupies 0..252px):
+    // Fallback for narrow portrait phones & bottom navigation targets:
     // dock cleanly at opposite vertical half from target so the active tab remains visible.
     const mobileWidth = Math.min(360, vw - 24);
     const centeredLeft = Math.max(12, Math.round((vw - mobileWidth) / 2));
@@ -355,7 +295,7 @@ export function AppTour({
       width: mobileWidth,
       transform: "none",
     };
-  }, [cardHeight, phase, sidebarBounds, targetRect, viewport]);
+  }, [phase, targetRect, viewport]);
 
   if (!active) return null;
 
@@ -397,8 +337,8 @@ export function AppTour({
           {greetingName === "there" ? "Welcome to your workspace!" : `Welcome, ${greetingName}!`}
         </h2>
         <p className="app-tour-body mt-2 text-[13px] leading-6">
-          You’re in your study workspace. We’ll walk through each tab cleanly—from notes, 3D flashcards, and quizzes to
-          AI Study Lab and Video Studio.
+          You’re in your study workspace. We’ll walk through each tab cleanly—from Courses, Generations, and Studio
+          to Study Planner and Ask StudyStation.
         </p>
 
         <div className="mt-6 flex flex-col gap-3">

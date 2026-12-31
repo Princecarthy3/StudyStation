@@ -15,84 +15,44 @@ import {
   ArrowRight,
   AudioLines,
   Bell,
-  BookMarked,
   BookOpen,
   Bot,
-  BrainCircuit,
   CalendarDays,
-  CalendarPlus,
   Camera,
   Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  CircleCheck,
-  CircleHelp,
   Clock3,
-  CloudUpload,
   Copy,
   Download,
-  FileAudio,
   FileDown,
   FileText,
-  Film,
-  Flame,
-  GraduationCap,
-  Headphones,
-  HelpCircle,
   Home,
   Layers3,
-  LayoutDashboard,
-  Library,
-  Link2,
-  ListChecks,
   LoaderCircle,
   Maximize2,
-  MapPin,
-  Menu,
   MessageSquareText,
   Mic,
-  Mic2,
   MicOff,
-  MoreHorizontal,
-  NotebookTabs,
-  PanelLeftClose,
   Paperclip,
-  Pause,
-  Play,
   Plus,
-  Radio,
   RefreshCw,
-  RotateCcw,
   Search,
   Send,
-  SlidersHorizontal,
   Sparkles,
-  Square,
-  Star,
-  Target,
-  TimerReset,
   Trash2,
   Moon,
   Upload,
   Sun,
   UserRound,
   UsersRound,
-  WandSparkles,
   X,
-  Zap,
 } from "lucide-react";
 import { Brand } from "@/components/brand";
-import { isVideoGenerationEnabled } from "@/lib/video-feature";
 import { SleekLoader } from "@/components/sleek-loader";
 import { PdfPageViewer } from "@/components/pdf-page-viewer";
 import { ProfileSettings } from "@/components/profile-settings";
 import { useTheme } from "@/components/theme-provider";
-import { useInstallApp, usePromptInstallAfterLogin } from "@/components/install-app";
 import { NetworkStatusBanner, PullToRefresh } from "@/components/network-and-refresh";
 import {
-  LectureStudio,
   Stage6Courses,
   Stage6Dashboard,
   OrganizedNotesDisplay,
@@ -102,18 +62,13 @@ import {
   type Stage6Lecture,
   type Stage6Course,
 } from "@/components/stage6-workspace";
-import { AiStudyLab } from "@/components/ai-study-lab";
-import { VideoStudio } from "@/components/video-studio";
 import { StudyGroups } from "@/components/study-groups";
 import type { PlannerData } from "@/components/study-planner";
 import { StudyCalendar } from "@/components/study-calendar";
-import { QuizProgressView } from "@/components/quiz-progress";
-import { GeneratedFlashcardsLibrary } from "@/components/study-material-libraries";
 import { createClient as createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { AudioPlayer } from "@/components/audio-player"
+import { AudioPlayer } from "@/components/audio-player";
 import { UsageTracker } from "@/components/usage-tracker";
 import { LectureCaptureModal } from "@/components/lecture-capture-modal";
-import { ReviewModal } from "@/components/review-section";
 import { AppTour } from "@/components/app-tour";
 import { exportNoteToPdf } from "@/lib/pdf-export";
 import { BackgroundRecordingManager } from "@/lib/background-recording";
@@ -123,13 +78,7 @@ import { WindowsCompanionClient } from "@/lib/windows-companion-client";
 type View =
   | "dashboard"
   | "courses"
-  | "lectures"
-  | "notes"
-  | "flashcards"
-  | "quizzes"
   | "planner"
-  | "study-lab"
-  | "video-studio"
   | "study-groups"
   | "assistant"
   | "profile";
@@ -200,18 +149,12 @@ type SpeechRecognitionWindow = Window & {
   webkitSpeechRecognition?: new () => SpeechRecognitionLike;
 };
 
-const navItems: Array<{ id: View; label: string; icon: typeof Home; section?: string }> = [
-  { id: "dashboard", label: "Overview", icon: LayoutDashboard },
-  { id: "courses", label: "My courses", icon: BookOpen },
-  { id: "notes", label: "Notes library", icon: NotebookTabs },
-  { id: "flashcards", label: "Flashcards", icon: Layers3, section: "STUDY TOOLS" },
-  { id: "quizzes", label: "Practice quizzes", icon: CircleHelp },
-  { id: "study-lab", label: "AI Study Lab", icon: Sparkles },
-  { id: "video-studio", label: "Video Studio", icon: Film },
-  { id: "study-groups", label: "Study groups", icon: UsersRound },
-  { id: "planner", label: "Study planner", icon: CalendarDays, section: "ORGANIZE" },
-  { id: "assistant", label: "Ask StudyStation", icon: Bot },
-  { id: "profile", label: "Profile & settings", icon: UserRound, section: "ACCOUNT" },
+const workspaceTabs: Array<{ id: View; label: string; icon: typeof Home }> = [
+  { id: "dashboard", label: "Home", icon: Home },
+  { id: "courses", label: "Courses", icon: BookOpen },
+  { id: "planner", label: "Planner", icon: CalendarDays },
+  { id: "assistant", label: "Ask AI", icon: Bot },
+  { id: "study-groups", label: "Groups", icon: UsersRound },
 ];
 
 function TitleBlock({ eyebrow, title, copy }: { eyebrow?: string; title: string; copy?: string }) {
@@ -220,16 +163,6 @@ function TitleBlock({ eyebrow, title, copy }: { eyebrow?: string; title: string;
       {eyebrow && <p className="text-[10px] font-black uppercase tracking-[.15em] text-[#7259e8]">{eyebrow}</p>}
       <h1 className="mt-1 text-[25px] font-black tracking-[-1.1px] text-[#17132d] sm:text-[29px]">{title}</h1>
       {copy && <p className="mt-1.5 text-[12px] leading-5 text-[#7d7789] sm:text-[13px]">{copy}</p>}
-    </div>
-  );
-}
-
-function EmptySearch({ query }: { query: string }) {
-  return (
-    <div className="rounded-[24px] border border-dashed border-[#dcd6e8] bg-white/70 p-12 text-center backdrop-blur-md">
-      <Search className="mx-auto size-7 text-[#b4aebb]" />
-      <p className="mt-4 text-sm font-extrabold text-[#28213f]">No results for “{query}”</p>
-      <p className="mt-1 text-xs text-[#8a8494]">Try another keyword, course code, or lecture title.</p>
     </div>
   );
 }
@@ -367,24 +300,24 @@ export function AppShell({
   const params = useSearchParams();
   const [view, setView] = useState<View>("dashboard");
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
+  const [courseTabRequest, setCourseTabRequest] = useState<{
+    tab: "lectures" | "recent" | "studio";
+    nonce: number;
+  } | null>(null);
   const [modal, setModal] = useState<Modal>(null);
   const [sourceTab, setSourceTab] = useState<SourceTab>("record");
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [liveDashboard, setLiveDashboard] = useState(dashboardData);
-  const [videoStudioEnabled, setVideoStudioEnabled] = useState(Boolean(profile.videoStudioEnabled));
+  const videoStudioEnabled = Boolean(profile.videoStudioEnabled);
   useEffect(() => {
     setLiveDashboard(dashboardData);
   }, [dashboardData]);
-  useEffect(() => {
-    setVideoStudioEnabled(Boolean(profile.videoStudioEnabled));
-  }, [profile.videoStudioEnabled]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const notifiedIds = useRef<Set<string> | null>(null);
   const notificationAudioRef = useRef<AudioContext | null>(null);
   const { theme, setTheme } = useTheme();
-  const { openInstallInstructions } = useInstallApp();
   const [search, setSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone?: "success" | "error" | "info" } | null>(null);
   const showToast = useCallback((message: string, tone: "success" | "error" | "info" = "success") => {
     setToast({ message, tone });
@@ -397,7 +330,6 @@ export function AppShell({
   const [interimTranscript, setInterimTranscript] = useState("");
   const [captionStatus, setCaptionStatus] = useState("");
   const [processing, setProcessing] = useState(false);
-  const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [autoOpenLectureId, setAutoOpenLectureId] = useState<string | null>(null);
   const [launchSplash, setLaunchSplash] = useState<"visible" | "fading" | "done">("visible");
 
@@ -409,8 +341,6 @@ export function AppShell({
       window.clearTimeout(doneTimer);
     };
   }, []);
-  const [videoStudioFocusId, setVideoStudioFocusId] = useState<string | null>(null);
-  const [studyLabInitialAction, setStudyLabInitialAction] = useState<"flashcards" | "quiz" | "simplify" | "video" | null>(null);
   const clearAutoOpenLecture = useCallback(() => setAutoOpenLectureId(null), []);
 
   // Active note selected from real lectures
@@ -548,8 +478,15 @@ export function AppShell({
   }, [showToast]);
 
   useEffect(() => {
-    const requestedView = params.get("view") as View | null;
-    if (requestedView && navItems.some((item) => item.id === requestedView)) setView(requestedView);
+    const requestedView = params.get("view");
+    if (requestedView && (workspaceTabs.some((item) => item.id === requestedView) || requestedView === "profile")) {
+      setView(requestedView as View);
+    } else if (
+      requestedView &&
+      ["notes", "lectures", "study-lab", "video-studio", "flashcards", "quizzes"].includes(requestedView)
+    ) {
+      setView("courses");
+    }
     if (params.has("invite")) setView("study-groups");
     if (params.get("action") === "record") {
       setModal("capture");
@@ -685,7 +622,6 @@ export function AppShell({
   const navigate = useCallback((next: View) => {
     setView(next);
     setSelectedCourseId(null);
-    setSidebarOpen(false);
     setSearch("");
   }, []);
 
@@ -1075,7 +1011,8 @@ export function AppShell({
           body: JSON.stringify({ lectureId: created.lectureId }),
         }).catch(() => undefined);
         setModal(null);
-        setView("notes");
+        setView("courses");
+        if (courseValue) setSelectedCourseId(courseValue);
         setAutoOpenLectureId(created.lectureId);
         setLectureTitle("");
         setRecordedBlob(null);
@@ -1098,7 +1035,8 @@ export function AppShell({
       };
       if (!processResponse.ok) {
         setModal(null);
-        setView("notes");
+        setView("courses");
+        if (courseValue) setSelectedCourseId(courseValue);
         setAutoOpenLectureId(created.lectureId);
         showToast(processed.error || (isDoc ? "The document was uploaded but could not be parsed yet. Retry it from Lecture Studio." : "The lecture was uploaded but could not be transcribed yet. Retry it from Lecture Studio."), "error");
         setLectureTitle("");
@@ -1141,7 +1079,8 @@ export function AppShell({
         ],
       }));
       setModal(null);
-      setView("notes");
+      setView("courses");
+      if (courseValue) setSelectedCourseId(courseValue);
       setAutoOpenLectureId(created.lectureId);
       setRecordedBlob(null);
       void recordingJournalRef.current?.clearActiveSession();
@@ -1380,151 +1319,60 @@ export function AppShell({
       )}
       <UsageTracker view={view} />
       <NetworkStatusBanner />
-      {sidebarOpen && (
-        <button
-          aria-label="Close navigation"
-          className="fixed inset-0 z-40 bg-[#17132d]/45 lg:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
 
-      {/* Sleek Dark Glassmorphic Sidebar */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-[252px] flex-col glass-panel-dark px-4 py-5 text-white transition-transform duration-300 lg:translate-x-0 ${
-          sidebarOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
-      >
-        <div className="flex items-center gap-2 px-1">
-          <div className="min-w-0 flex-1">
-            <Brand inverse />
-          </div>
-          <button
-            onClick={() => setSidebarOpen(false)}
-            className="grid size-8 shrink-0 place-items-center rounded-lg bg-white/10 lg:hidden"
-            aria-label="Close menu"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-
-        <ChristmasFairyLights variant="sidebar" className="mt-1.5 opacity-95" />
-
-        <button
-          onClick={() => {
-            setModal("capture");
-            setSourceTab("record");
-            setSidebarOpen(false);
-          }}
-          className="mt-4 flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7259e8] to-[#6045df] text-[12px] font-extrabold shadow-[0_8px_25px_rgba(114,89,232,.35)] transition hover:shadow-[0_12px_30px_rgba(114,89,232,.45)] hover:brightness-105"
-          type="button"
-        >
-          <Plus className="size-4" /> New lecture
-        </button>
-
-        <nav className="mt-6 flex-1 overflow-y-auto hide-scrollbar" aria-label="Workspace navigation">
-          {navItems.map((item, index) => (
-            <div key={item.id}>
-              {item.section && (
-                <p className={`${index > 0 ? "mt-5" : ""} mb-2 px-3 text-[9px] font-black tracking-[.18em] text-white/30`}>
-                  {item.section}
-                </p>
-              )}
-              <button
-                data-tour-id={item.id}
-                onClick={() => navigate(item.id)}
-                className={`mb-1 flex h-10 w-full items-center gap-3 rounded-xl px-3 text-left text-[12px] font-bold transition ${
-                  view === item.id
-                    ? "bg-[#7259e8]/30 border border-[#7259e8]/40 text-white shadow-sm"
-                    : "text-white/50 hover:bg-white/5 hover:text-white/85"
-                }`}
-                type="button"
-              >
-                <item.icon className={`size-[17px] ${view === item.id ? "text-[#a794ff]" : ""}`} />
-                {item.label}
-                {item.id === "video-studio" && !isVideoGenerationEnabled(videoStudioEnabled) && (
-                  <span className="ml-auto rounded-full bg-[#7259e8]/35 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wide text-[#d4cbff]">
-                    Soon
-                  </span>
-                )}
-                {item.id === "assistant" && <Sparkles className="ml-auto size-3 text-[#ffd768]" />}
-              </button>
-            </div>
-          ))}
-        </nav>
-
-        {/* Real Profile Card */}
-        <button type="button" onClick={() => navigate("profile")} className="w-full rounded-2xl border border-white/10 bg-white/5 p-3.5 text-left backdrop-blur-md transition hover:bg-white/10">
-          <div className="flex items-center gap-2.5">
-            {profile.avatarUrl
-              ? <Image src={profile.avatarUrl} alt="" width={36} height={36} unoptimized className="size-9 shrink-0 rounded-xl object-cover" />
-              : <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-tr from-[#7259e8] to-[#9b83ff] text-[11px] font-black text-white shadow-sm">{userInitials}</span>}
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[12px] font-extrabold text-white">{profile.fullName}</p>
-              <p className="mt-0.5 truncate text-[9px] text-white/45">{profile.programme || "Student Account"}</p>
-            </div>
-          </div>
-          <div className="mt-3 flex items-center justify-between text-[9px] font-bold text-white/40">
-            <span>{liveDashboard.courses.length} courses</span>
-            <span>{liveDashboard.lectures.length} lectures</span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setReviewModalOpen(true);
-            setSidebarOpen(false);
-          }}
-          className="mt-3 flex items-center gap-2 rounded-lg px-2.5 py-2 text-[10px] font-bold text-white/55 transition hover:bg-white/5 hover:text-white"
-        >
-          <Star className="size-3.5 text-[#ffd768]" /> Share a StudyStation review
-        </button>
-
-        <div className="mt-3 flex gap-1">
-          <button
-            onClick={openInstallInstructions}
-            className="flex flex-1 items-center gap-2 rounded-lg px-2.5 py-2 text-[10px] font-bold text-white/45 hover:bg-white/5 hover:text-white/80"
-          >
-            <Download className="size-3.5" /> Install app
-          </button>
-          <button
-            aria-label="Open profile and settings"
-            onClick={() => navigate("profile")}
-            className="grid size-8 place-items-center rounded-lg text-white/35 hover:bg-white/5 hover:text-white"
-          >
-            <UserRound className="size-3.5" />
-          </button>
-        </div>
-
-      </aside>
-
-      {/* Main Content Area */}
-      <div className="min-h-screen lg:pl-[252px]">
+      {/* Main Content Area (Top navigation on laptop/desktop, bottom bar on mobile) */}
+      <div className="min-h-screen">
         {/* Glass Header */}
-        <header className="sticky top-0 z-30 flex h-[66px] items-center border-b border-[#e9e6ef] bg-[#fbfaff]/95 px-4 sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 border-b border-[#e9e6ef] bg-[#fbfaff]/95 backdrop-blur-xl">
           <ChristmasFairyLights variant="header" className="pointer-events-none absolute inset-x-0 -bottom-[18px] z-30 opacity-85" />
-          <button
-            onClick={() => setSidebarOpen(true)}
-            className="mr-3 grid size-9 place-items-center rounded-xl border border-[#e8e4ef] bg-white lg:hidden"
-            aria-label="Open menu"
-          >
-            <Menu className="size-4" />
-          </button>
+          <div className="mx-auto flex h-[66px] max-w-[1440px] items-center gap-3 px-4 sm:px-6 lg:px-8">
+            <div className="min-w-0 shrink-0">
+              <Brand />
+            </div>
 
-          {/* Search bar */}
-          <div className="relative hidden max-w-[420px] flex-1 sm:block">
-            <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#aaa4b1]" />
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search lectures, courses, or notes…"
-              className="h-10 w-full rounded-xl border border-transparent bg-[#f3f0f7]/90 pl-10 pr-4 text-[12px] font-medium outline-none transition placeholder:text-[#aaa4b1] focus:border-[#cfc6f5] focus:bg-white"
-            />
-          </div>
+            {/* Laptop / Desktop Top Navigation Tabs */}
+            <nav
+              className="course-pill-track mx-auto hidden items-center gap-1 rounded-full p-1 lg:flex"
+              aria-label="Workspace navigation"
+            >
+              {workspaceTabs.map((item) => {
+                const active = view === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-tour-id={item.id}
+                    onClick={() => navigate(item.id)}
+                    className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-[12px] font-extrabold transition ${
+                      active ? "course-pill-active text-[#7259e8]" : "course-pill-idle"
+                    }`}
+                  >
+                    <item.icon className={`size-4 ${active ? "text-[#7259e8]" : ""}`} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
 
-          {/* Header Right Actions */}
-          <div className="ml-auto flex items-center gap-2.5">
-            <SnowToggleButton variant="app" />
+            {/* Header Right Actions */}
+            <div className="ml-auto flex items-center gap-1.5 sm:gap-2 lg:ml-0">
+              <button
+                type="button"
+                onClick={() => setSearchOpen((prev) => !prev)}
+                aria-label="Search lectures or courses"
+                aria-expanded={searchOpen}
+                className={`relative grid size-9 place-items-center rounded-xl border bg-white shadow-sm transition ${
+                  searchOpen || search.trim()
+                    ? "border-[#7259e8] text-[#7259e8]"
+                    : "border-[#e3dff0] text-[#5e47c4] hover:bg-[#f3f0ff]"
+                }`}
+              >
+                <Search className="size-4" />
+                {search.trim() && !searchOpen && (
+                  <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-[#7259e8]" />
+                )}
+              </button>
+              <SnowToggleButton variant="app" />
             <button
               type="button"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
@@ -1606,6 +1454,31 @@ export function AppShell({
               {profile.avatarUrl ? <Image src={profile.avatarUrl} alt="" width={36} height={36} unoptimized className="size-full object-cover" /> : userInitials}
             </button>
           </div>
+          </div>
+          {searchOpen && (
+            <div className="border-t border-[#ece8f4] bg-[#fbfaff]/98 px-4 py-2.5 sm:px-6 lg:px-8">
+              <div className="relative mx-auto max-w-md">
+                <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#aaa4b1]" />
+                <input
+                  autoFocus
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search lectures or courses…"
+                  className="h-10 w-full rounded-xl border border-[#dcd4f5] bg-white pl-10 pr-9 text-xs font-medium outline-none placeholder:text-[#aaa4b1] focus:border-[#7259e8]"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8a8494] hover:text-[#17132d]"
+                  >
+                    <X className="size-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </header>
 
         {/* View Router */}
@@ -1663,7 +1536,8 @@ export function AppShell({
                   setSearch("");
                 }}
                 onOpenCourses={() => navigate("courses")}
-                onOpenLectures={() => navigate("notes")}
+                onOpenLecture={openNote}
+                onOpenLectures={() => navigate("courses")}
                 onOpenPlanner={() => navigate("planner")}
               />
             </div>
@@ -1685,9 +1559,14 @@ export function AppShell({
                 data={liveDashboard}
                 search={search}
                 selectedCourseId={selectedCourseId}
+                initialCourseTab={courseTabRequest?.tab}
+                initialCourseTabNonce={courseTabRequest?.nonce}
+                videoStudioEnabled={videoStudioEnabled}
                 onOpenCourse={setSelectedCourseId}
                 onOpenLecture={openNote}
-                onCapture={() => {
+                onDeleteLecture={handleDeleteLecture}
+                onCapture={(targetCourseId) => {
+                  if (targetCourseId) setCourseValue(targetCourseId);
                   setModal("capture");
                   setSourceTab("upload");
                 }}
@@ -1695,74 +1574,9 @@ export function AppShell({
             </div>
           )}
 
-          {(view === "lectures" || view === "notes") && (
-            <div key="view-notes" className="view-stage-enter">
-              <FunctionalNotesView
-                lectures={liveDashboard.lectures}
-                courses={liveDashboard.courses}
-                timezone={liveDashboard.timezone}
-                search={search}
-                onNote={openNote}
-                onCapture={() => setModal("capture")}
-                onOpenStudyLab={() => navigate("study-lab")}
-                onDelete={handleDeleteLecture}
-              />
-            </div>
-          )}
-
-          {view === "flashcards" && (
-            <div key="view-flashcards" className="view-stage-enter">
-              <FunctionalFlashcardsView
-                courses={liveDashboard.courses}
-                lectures={liveDashboard.lectures}
-                progress={plannerData.progress}
-                onOpenStudyLab={() => navigate("study-lab")}
-              />
-            </div>
-          )}
-
-          {view === "quizzes" && (
-            <div key="view-quizzes" className="view-stage-enter">
-              <QuizProgressView
-                progress={plannerData.progress}
-                hasError={plannerData.errors.progress}
-                onOpenStudyLab={() => navigate("study-lab")}
-                timezone={liveDashboard.timezone}
-              />
-            </div>
-          )}
-
           {view === "planner" && (
             <div key="view-planner" className="view-stage-enter">
               <StudyCalendar data={plannerData} courses={liveDashboard.courses} timezone={liveDashboard.timezone} />
-            </div>
-          )}
-
-          {view === "study-lab" && (
-            <div key="view-study-lab" className="view-stage-enter">
-              <AiStudyLab
-                initialAction={studyLabInitialAction}
-                videoStudioEnabled={videoStudioEnabled}
-                onNavigate={(v, videoId) => {
-                  setStudyLabInitialAction(null);
-                  if (videoId) setVideoStudioFocusId(videoId);
-                  navigate(v as View);
-                }}
-              />
-            </div>
-          )}
-
-          {view === "video-studio" && (
-            <div key="view-video-studio" className="view-stage-enter">
-              <VideoStudio
-                initialVideoId={videoStudioFocusId}
-                videoStudioEnabled={videoStudioEnabled}
-                onAccessChange={setVideoStudioEnabled}
-                onCreateInStudyLab={() => {
-                  setStudyLabInitialAction("video");
-                  navigate("study-lab");
-                }}
-              />
             </div>
           )}
 
@@ -1826,40 +1640,26 @@ export function AppShell({
 
       {/* Mobile Floating Bottom Bar */}
       <nav
-        className="fixed inset-x-3 bottom-3 z-30 flex h-[64px] items-center justify-around rounded-[24px] border border-[#e5e1ec]/90 bg-white/95 px-1 shadow-[0_12px_40px_rgba(27,21,51,.18)] backdrop-blur-xl lg:hidden"
+        className="fixed inset-x-3 bottom-3 z-30 flex h-[64px] items-center justify-around rounded-[24px] border border-[#e5e1ec]/90 bg-white/95 px-1.5 shadow-[0_12px_40px_rgba(27,21,51,.18)] backdrop-blur-xl lg:hidden"
         aria-label="Mobile navigation"
       >
-        {[
-          { id: "dashboard" as View, label: "Home", icon: Home },
-          { id: "notes" as View, label: "Notes", icon: NotebookTabs },
-          { id: "capture" as const, label: "Record", icon: Mic2 },
-          { id: "study-lab" as View, label: "AI Lab", icon: Sparkles },
-          { id: "study-groups" as View, label: "Groups", icon: UsersRound },
-        ].map((item) =>
-          item.id === "capture" ? (
+        {workspaceTabs.map((item) => {
+          const active = view === item.id;
+          return (
             <button
               key={item.id}
-              onClick={() => setModal("capture")}
-              className="-mt-5 flex flex-col items-center gap-1 text-[9px] font-black text-[#7259e8]"
-            >
-              <span className="grid size-12 place-items-center rounded-2xl bg-gradient-to-tr from-[#7259e8] to-[#9278ff] text-white shadow-[0_8px_20px_rgba(114,89,232,.36)]">
-                <Mic2 className="size-5" />
-              </span>
-              {item.label}
-            </button>
-          ) : (
-            <button
-              key={item.id}
+              type="button"
+              data-tour-id={`mobile-${item.id}`}
               onClick={() => navigate(item.id)}
-              className={`flex w-12 flex-col items-center gap-1.5 text-[9px] font-bold ${
-                view === item.id ? "text-[#7259e8]" : "text-[#8e8897]"
+              className={`flex flex-1 flex-col items-center justify-center gap-1 rounded-2xl py-1.5 text-[10px] font-bold transition ${
+                active ? "bg-[#f3f0ff] font-extrabold text-[#7259e8]" : "text-[#8e8897] hover:text-[#17132d]"
               }`}
             >
               <item.icon className="size-[18px]" />
-              {item.label}
+              <span className="truncate">{item.label}</span>
             </button>
-          )
-        )}
+          );
+        })}
       </nav>
 
       {/* Modals */}
@@ -1911,8 +1711,15 @@ export function AppShell({
             }));
           }}
           onStudyLab={() => {
+            const lecCourseId = activeLectureNote.courseId;
             setModal(null);
-            navigate("study-lab");
+            setView("courses");
+            if (lecCourseId) {
+              setSelectedCourseId(lecCourseId);
+              setCourseTabRequest({ tab: "studio", nonce: Date.now() });
+            } else {
+              setSelectedCourseId(null);
+            }
           }}
           onDeleteLecture={handleDeleteLecture}
           onAskAssistant={() => {
@@ -1941,8 +1748,6 @@ export function AppShell({
         </div>
       )}
 
-      {reviewModalOpen && <ReviewModal onClose={() => setReviewModalOpen(false)} />}
-
       <AppTour
         userId={profile.id}
         firstName={firstName}
@@ -1952,8 +1757,6 @@ export function AppShell({
           setView(next as View);
           setSelectedCourseId(null);
         }}
-        onOpenSidebar={() => setSidebarOpen(true)}
-        onCloseSidebar={() => setSidebarOpen(false)}
       />
 
 
@@ -1984,260 +1787,7 @@ export function AppShell({
 }
 
 // -------------------------------------------------------------------------------------------------
-// 1. FUNCTIONAL NOTES VIEW
-// -------------------------------------------------------------------------------------------------
-function FunctionalNotesView({
-  lectures,
-  courses,
-  timezone,
-  search,
-  onNote,
-  onCapture,
-  onOpenStudyLab,
-  onDelete,
-}: {
-  lectures: Stage6Lecture[];
-  courses: Stage6Course[];
-  timezone: string;
-  search: string;
-  onNote: (lecture: Stage6Lecture) => void;
-  onCapture: () => void;
-  onOpenStudyLab: () => void;
-  onDelete?: (lecture: Stage6Lecture) => void;
-}) {
-  const [layout, setLayout] = useState<"grid" | "list">("grid");
-  const [selectedCourseFilter, setSelectedCourseFilter] = useState<string>("all");
-
-  const courseMap = useMemo(() => new Map(courses.map((c) => [c.id, c])), [courses]);
-
-  const filteredLectures = useMemo(() => {
-    return lectures.filter((lecture) => {
-      const course = lecture.courseId ? courseMap.get(lecture.courseId) : undefined;
-      const matchesCourse = selectedCourseFilter === "all" || lecture.courseId === selectedCourseFilter;
-      const query = search.trim().toLowerCase();
-      const matchesSearch =
-        !query ||
-        lecture.title.toLowerCase().includes(query) ||
-        (course && `${course.code} ${course.title}`.toLowerCase().includes(query)) ||
-        (lecture.transcript && lecture.transcript.toLowerCase().includes(query));
-      return matchesCourse && matchesSearch;
-    });
-  }, [lectures, selectedCourseFilter, search, courseMap]);
-
-  return (
-    <div className="fade-up space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <TitleBlock
-          eyebrow="KNOWLEDGE REPOSITORY"
-          title="Lecture Notes Library"
-          copy="Search, revisit, and turn your transcribed lectures into structured revision sets."
-        />
-        <div className="flex items-center gap-2">
-          <div className="flex rounded-xl border border-[#e5e1eb] bg-white p-1 shadow-sm">
-            <button
-              onClick={() => setLayout("grid")}
-              className={`grid size-8 place-items-center rounded-lg transition ${
-                layout === "grid" ? "bg-[#eeeaff] text-[#7259e8]" : "text-[#918b99]"
-              }`}
-              aria-label="Grid view"
-            >
-              <LayoutDashboard className="size-3.5" />
-            </button>
-            <button
-              onClick={() => setLayout("list")}
-              className={`grid size-8 place-items-center rounded-lg transition ${
-                layout === "list" ? "bg-[#eeeaff] text-[#7259e8]" : "text-[#918b99]"
-              }`}
-              aria-label="List view"
-            >
-              <ListChecks className="size-3.5" />
-            </button>
-          </div>
-          <button
-            onClick={onCapture}
-            className="flex h-10 items-center gap-2 rounded-xl bg-[#7259e8] px-4 text-[11px] font-extrabold text-white shadow-sm hover:bg-[#6247de]"
-          >
-            <Plus className="size-4" /> Add lecture
-          </button>
-        </div>
-      </div>
-
-      {/* Dynamic Course Filters — shrink-0 so labels never compress/truncate on mobile */}
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <button
-          type="button"
-          onClick={() => setSelectedCourseFilter("all")}
-          className={`shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 text-[11px] font-extrabold transition sm:px-4 ${
-            selectedCourseFilter === "all"
-              ? "bg-[#17132d] text-white shadow-sm"
-              : "border border-[#e5e1ea] bg-white text-[#736d7b] hover:bg-[#faf9fe]"
-          }`}
-        >
-          All courses
-          <span className="ml-1 tabular-nums opacity-80">({lectures.length})</span>
-        </button>
-        {courses.map((course) => {
-          const count = lectures.filter((l) => l.courseId === course.id).length;
-          return (
-            <button
-              type="button"
-              key={course.id}
-              onClick={() => setSelectedCourseFilter(course.id)}
-              title={`${course.code} · ${course.title}`}
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-[11px] font-extrabold transition sm:px-4 ${
-                selectedCourseFilter === course.id
-                  ? "bg-[#7259e8] text-white shadow-sm"
-                  : "border border-[#e5e1ea] bg-white text-[#736d7b] hover:bg-[#faf9fe]"
-              }`}
-            >
-              <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: course.color }} />
-              <span className="max-w-[9.5rem] truncate sm:max-w-none">{course.code}</span>
-              <span className="tabular-nums opacity-80">({count})</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Results / Empty state */}
-      {filteredLectures.length === 0 ? (
-        lectures.length === 0 ? (
-          <div className="rounded-[28px] border border-dashed border-[#dcd6e8] bg-white/70 p-12 text-center backdrop-blur-md">
-            <FileText className="mx-auto size-10 text-[#7259e8]/50" />
-            <h3 className="mt-4 text-base font-black text-[#17132d]">Your notes library is ready</h3>
-            <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-[#868093]">
-              Capture or upload your first lecture in Lecture Studio. StudyStation automatically transcribes the recording and organizes it into your notes.
-            </p>
-            <button
-              onClick={onCapture}
-              className="mt-6 inline-flex h-10 items-center gap-2 rounded-xl bg-[#7259e8] px-5 text-xs font-black text-white shadow-sm hover:bg-[#6247de]"
-            >
-              <Upload className="size-4" /> Upload your first lecture
-            </button>
-          </div>
-        ) : (
-          <EmptySearch query={search} />
-        )
-      ) : (
-        <div
-          className={`grid gap-4 ${
-            layout === "grid" ? "sm:grid-cols-2 xl:grid-cols-3" : "grid-cols-1"
-          }`}
-        >
-          {filteredLectures.map((lecture) => {
-            const course = lecture.courseId ? courseMap.get(lecture.courseId) : undefined;
-            const sourceLabel = lecture.sourceType === "document"
-              ? "Document"
-              : lecture.sourceType === "video"
-                ? "Video"
-                : lecture.sourceType === "audio"
-                  ? "Audio"
-                  : "Recording";
-
-            return (
-              <div
-                key={lecture.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => onNote(lecture)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onNote(lecture);
-                  }
-                }}
-                className={`group cursor-pointer rounded-[24px] border border-[#e8e4f1] bg-white p-5 text-left transition duration-200 hover:-translate-y-1 hover:border-[#cfc5f3] hover:shadow-[0_12px_30px_rgba(43,32,77,0.06)] ${
-                  layout === "list" ? "sm:flex sm:items-center sm:gap-5" : ""
-                }`}
-              >
-                <div className={`flex items-center justify-between ${layout === "list" ? "sm:w-48 sm:shrink-0" : ""}`}>
-                  <span
-                    className="max-w-[8.5rem] truncate rounded-lg px-2.5 py-1 text-[9px] font-black text-white"
-                    style={{ backgroundColor: course?.color || "#7259e8" }}
-                    title={course ? `${course.code} · ${course.title}` : "General"}
-                  >
-                    {course?.code || "GENERAL"}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded-full bg-[#f3f0f7] px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#6b6577]">
-                      {sourceLabel}
-                    </span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${
-                        lecture.status === "ready"
-                          ? "bg-[#def7ec] text-[#047857]"
-                          : lecture.status === "processing"
-                          ? "bg-[#fef3c7] text-[#92400e]"
-                          : lecture.status === "failed"
-                          ? "bg-[#fee2e2] text-[#991b1b]"
-                          : "bg-[#f3f0f7] text-[#6b6577]"
-                      }`}
-                    >
-                      {lecture.status}
-                    </span>
-                    {onDelete && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDelete(lecture);
-                        }}
-                        className="grid size-6 place-items-center rounded-lg text-[#9e98a8] hover:bg-[#fee2e2] hover:text-[#dc2626] transition"
-                        title="Delete lecture and notes"
-                        aria-label={`Delete ${lecture.title}`}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <h3
-                    className={`min-w-0 text-[15px] font-extrabold text-[#17132d] group-hover:text-[#7259e8] ${
-                      layout === "grid" ? "mt-4 line-clamp-2" : "mt-2 truncate sm:mt-0"
-                    }`}
-                  >
-                    {lecture.title}
-                  </h3>
-                  <p className="mt-2 line-clamp-2 text-[11px] leading-relaxed text-[#756f82]">
-                    {lecture.note?.summary
-                      ? lecture.note.summary
-                    : lecture.sourceType === "document"
-                    ? "Original document uploaded. Open this lecture to view the source file and generate study notes."
-                    : lecture.transcript
-                      ? lecture.transcript.slice(0, 160) + "…"
-                      : lecture.status === "ready"
-                      ? "Transcript indexed. Tap to explore structured takeaways and practice quizzes."
-                      : "Processing lecture audio with Whisper AI."}
-                  </p>
-
-                  <div className="mt-4 flex items-center gap-3 border-t border-[#f2edf8] pt-3 text-[10px] font-bold text-[#918b9c]">
-                    <span className="flex items-center gap-1">
-                      <Clock3 className="size-3 text-[#7259e8]" /> {lecture.durationSeconds ? `${Math.round(lecture.durationSeconds / 60)} min` : sourceLabel}
-                    </span>
-                    <span>
-                      {new Date(lecture.createdAt).toLocaleDateString("en-US", {
-                        month: "short",
-                        day: "numeric",
-                        timeZone: timezone || "UTC",
-                      })}
-                    </span>
-                    <span className="ml-auto flex items-center gap-1 font-black text-[#7259e8]">
-                      <Sparkles className="size-3" /> Study Lab
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// -------------------------------------------------------------------------------------------------
-// 2. FUNCTIONAL NOTE MODAL
+// 1. FUNCTIONAL NOTE MODAL
 // -------------------------------------------------------------------------------------------------
 function FunctionalNoteModal({
   lecture,
@@ -2729,8 +2279,8 @@ function FunctionalNoteModal({
                 <Layers3 className="size-4" />
               </span>
               <div>
-                <p className="text-[11px] font-extrabold text-[#17132d]">AI Study Lab</p>
-                <p className="text-[9px] text-[#868093]">Generate quizzes & flashcards</p>
+                <p className="text-[11px] font-extrabold text-[#17132d]">Course Studio</p>
+                <p className="text-[9px] text-[#868093]">Generate quizzes, flashcards &amp; videos</p>
               </div>
             </button>
 
@@ -2816,64 +2366,6 @@ function FunctionalNoteModal({
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-// -------------------------------------------------------------------------------------------------
-// 3. FUNCTIONAL FLASHCARDS VIEW
-// -------------------------------------------------------------------------------------------------
-function FunctionalFlashcardsView({
-  courses,
-  lectures,
-  progress,
-  onOpenStudyLab,
-}: {
-  courses: Stage6Course[];
-  lectures: Stage6Lecture[];
-  progress: PlannerData["progress"];
-  onOpenStudyLab: () => void;
-}) {
-  return (
-    <div className="fade-up space-y-6">
-      <TitleBlock
-        eyebrow="ACTIVE RECALL & SPACED RETENTION"
-        title="Flashcard Decks"
-        copy="Practice your lecture concepts at the optimal time to reinforce long-term memory."
-      />
-
-      {/* Progress Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          ["Ready Lectures", `${progress.processedLectures}`, "Available for revision", BookOpen, "#eeeaff", "#7259e8"],
-          ["Completed Tasks", `${progress.completedTasks}`, "Total semester tasks", Check, "#def7ec", "#047857"],
-          ["Saved Quiz Attempts", `${progress.quizAttempts}`, "Graded attempts", Target, "#fff0c7", "#9a6a09"],
-          [
-            "Quiz Average",
-            progress.recentQuizAverage !== null ? `${progress.recentQuizAverage}%` : "—",
-            "Last 10 quizzes",
-            Sparkles,
-            "#fce7f3",
-            "#be185d",
-          ],
-        ].map(([label, val, sub, Icon, bg, color]) => (
-          <div key={label as string} className="glass-panel rounded-2xl p-4.5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-[#868093]">{label as string}</span>
-              <span
-                className="grid size-8 place-items-center rounded-xl text-white text-[10px]"
-                style={{ backgroundColor: color as string }}
-              >
-                <Icon className="size-4" />
-              </span>
-            </div>
-            <p className="mt-2 text-2xl font-black text-[#17132d]">{val as string}</p>
-            <p className="mt-1 text-[10px] text-[#868093]">{sub as string}</p>
-          </div>
-        ))}
-      </div>
-
-      <GeneratedFlashcardsLibrary onOpenStudyLab={onOpenStudyLab} />
     </div>
   );
 }
