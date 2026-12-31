@@ -35,6 +35,7 @@ import { ReviewModal } from "@/components/review-section";
 import { NotificationPreferences } from "@/components/notification-preferences";
 import { WindowsIntegrationSettings } from "@/components/windows-integration-settings";
 import { WhatsAppFeedbackSection } from "@/components/whatsapp-feedback-section";
+import { PRIVACY_SECTIONS, TERMS_SECTIONS } from "@/lib/legal-content";
 import { SleekLoader } from "@/components/sleek-loader";
 
 type ProfileSettingsData = {
@@ -58,6 +59,8 @@ type SectionId =
   | "windows"
   | "feedback"
   | "support"
+  | "privacy"
+  | "terms"
   | "account";
 
 const maxAvatarSize = 5 * 1024 * 1024;
@@ -748,6 +751,37 @@ export function ProfileSettings({
     );
   }
 
+
+  if (section === "privacy" || section === "terms") {
+    const isPrivacy = section === "privacy";
+    const sections = isPrivacy ? PRIVACY_SECTIONS : TERMS_SECTIONS;
+    return (
+      <SectionShell title={isPrivacy ? "Privacy Policy" : "Terms of Service"} onBack={backToHub}>
+        <div className="settings-group space-y-5 rounded-[18px] p-4 sm:p-5">
+          {sections.map((block) => (
+            <div key={block.heading}>
+              <h2 className="settings-row-title text-[14px] font-extrabold">{block.heading}</h2>
+              {(block.paragraphs ?? []).map((p) => (
+                <p key={p.slice(0, 40)} className="settings-row-sub mt-2 text-[13px] leading-5">
+                  {p}
+                </p>
+              ))}
+              {block.bullets && block.bullets.length > 0 ? (
+                <ul className="mt-2 list-disc space-y-1.5 pl-5">
+                  {block.bullets.map((b) => (
+                    <li key={b.slice(0, 40)} className="settings-row-sub text-[13px] leading-5">
+                      {b}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </SectionShell>
+    );
+  }
+
   if (section === "account") {
     return (
       <SectionShell title="Session & account" onBack={backToHub}>
@@ -970,26 +1004,20 @@ export function ProfileSettings({
           subtitle="WhatsApp or email the StudyStation team"
           onClick={() => setSection("support")}
         />
-        <a href="/privacy" className="settings-row settings-row-clickable flex w-full items-center gap-3 px-3.5 py-3 text-left no-underline">
-          <span className="settings-icon settings-icon-neutral grid size-9 shrink-0 place-items-center rounded-[11px]">
-            <Shield className="size-4" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="settings-row-title block text-[14px] font-semibold">Privacy Policy</span>
-            <span className="settings-row-sub mt-0.5 block text-[11px]">How we handle your data</span>
-          </span>
-          <ChevronRight className="settings-chevron size-4 shrink-0" />
-        </a>
-        <a href="/terms" className="settings-row settings-row-clickable flex w-full items-center gap-3 px-3.5 py-3 text-left no-underline">
-          <span className="settings-icon settings-icon-neutral grid size-9 shrink-0 place-items-center rounded-[11px]">
-            <FileText className="size-4" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="settings-row-title block text-[14px] font-semibold">Terms of Service</span>
-            <span className="settings-row-sub mt-0.5 block text-[11px]">Rules for using StudyStation</span>
-          </span>
-          <ChevronRight className="settings-chevron size-4 shrink-0" />
-        </a>
+        <SettingsRow
+          icon={<Shield className="size-4" />}
+          tone="neutral"
+          title="Privacy Policy"
+          subtitle="How we handle your data"
+          onClick={() => setSection("privacy")}
+        />
+        <SettingsRow
+          icon={<FileText className="size-4" />}
+          tone="neutral"
+          title="Terms of Service"
+          subtitle="Rules for using StudyStation"
+          onClick={() => setSection("terms")}
+        />
       </SettingsGroup>
 
       <SettingsGroup>

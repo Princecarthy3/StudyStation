@@ -2665,7 +2665,7 @@ function FunctionalAssistantView({
   }
 
   return (
-    <div className="fade-up mx-auto max-w-[1040px] space-y-6">
+    <div className="ask-ai-workspace fade-up mx-auto flex min-h-[calc(100dvh-8rem)] max-w-[1200px] flex-col space-y-4 lg:min-h-[calc(100dvh-6rem)]">
       <div className="flex items-end justify-between">
         <TitleBlock
           eyebrow="GROUNDED IN YOUR REAL COURSEWORK"
@@ -2737,7 +2737,7 @@ function FunctionalAssistantView({
         )}
       </div>
 
-      <div className="grid min-h-[min(640px,70vh)] overflow-hidden rounded-[28px] border border-[#e5e1e9] bg-white shadow-sm lg:grid-cols-[240px_1fr]">
+      <div className="ask-ai-panel grid min-h-[calc(100dvh-12rem)] flex-1 overflow-hidden rounded-[28px] border border-[#e5e1e9] bg-white shadow-sm lg:grid-cols-[280px_1fr]">
         {/* Source Sidebar */}
         <aside className="hidden border-r border-[#ece8f0] bg-[#faf9fd] p-5 lg:block space-y-5">
           <div>
@@ -2751,7 +2751,7 @@ function FunctionalAssistantView({
                 New chat
               </button>
             </div>
-            <div className="mt-2 max-h-40 space-y-1 overflow-y-auto pr-1">
+            <div className="mt-2 max-h-[40vh] space-y-1 overflow-y-auto pr-1">
               {chatThreads.length === 0 ? (
                 <p className="text-[10px] leading-4 text-[#8a8494]">Past conversations with StudyStation AI will appear here.</p>
               ) : (
@@ -2817,7 +2817,7 @@ function FunctionalAssistantView({
 
         {/* Chat Thread */}
         <div className="flex min-w-0 flex-col">
-          <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6 max-h-[500px]">
+          <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6 min-h-[50vh] max-h-[calc(100dvh-18rem)] sm:max-h-[calc(100dvh-14rem)]">
             {messages.map((message, index) => (
               <div key={index} className={`flex gap-3 ${message.role === "user" ? "justify-end" : ""}`}>
                 {message.role === "assistant" && (

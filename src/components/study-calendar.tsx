@@ -882,91 +882,115 @@ export function StudyCalendar({
           })()}
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <div className="min-w-[720px]">
-            <div className="grid grid-cols-7 border-b border-[#ece9f0]">
-              {weekdayLabels.map((day) => (
-                <div key={day} className="py-3 text-center text-[8px] font-black uppercase tracking-wide text-[#aaa4b1]">
-                  {day}
-                </div>
-              ))}
-            </div>
-            <div className="grid grid-cols-7">
-              {visibleDays.map((day) => {
-                const items = eventsByDay.get(day) ?? [];
-                const outsideMonth = !day.startsWith(monthKey);
-                const dayNumber = Number(day.slice(-2));
-                const isToday = day === todayKey;
-                const shown = items.slice(0, 3);
-                return (
-                  <div
-                    key={day}
-                    className={`min-h-[118px] border-b border-r border-[#f0edf3] p-1.5 sm:min-h-[140px] sm:p-2 ${
-                      outsideMonth ? "bg-[#fbfaff] text-[#bbb5c2]" : ""
+        <div className="px-2 pb-3 pt-1 sm:px-4">
+          {/* Compact iOS-style month grid — no horizontal scroll */}
+          <div className="grid grid-cols-7">
+            {weekdayLabels.map((day) => (
+              <div key={day} className="py-2 text-center text-[10px] font-bold uppercase tracking-wide text-[#8a8494]">
+                {day.charAt(0)}
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7">
+            {visibleDays.map((day) => {
+              const items = eventsByDay.get(day) ?? [];
+              const outsideMonth = !day.startsWith(monthKey);
+              const dayNumber = Number(day.slice(-2));
+              const isToday = day === todayKey;
+              const isSelected = day === selectedDayKey;
+              const dots = items.slice(0, 3);
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => {
+                    setSelectedDayKey(day);
+                    setAnchorKey(day);
+                  }}
+                  className={`flex min-h-[52px] flex-col items-center gap-1 rounded-2xl px-0.5 py-1.5 transition sm:min-h-[64px] ${
+                    isSelected ? "bg-[#f1efff] dark:bg-white/10" : "hover:bg-[#f7f5fc]"
+                  } ${outsideMonth ? "opacity-40" : ""}`}
+                >
+                  <span
+                    className={`grid size-8 place-items-center rounded-full text-[13px] font-semibold ${
+                      isToday
+                        ? "bg-[#7259e8] text-white"
+                        : isSelected
+                          ? "bg-[#e8e2ff] text-[#5b47bd]"
+                          : "text-[#1c1830]"
                     }`}
                   >
-                    <div className="mb-1 flex items-center justify-between">
-                      <button
-                        type="button"
-                        onClick={() => setEventEditor(defaultEvent(day))}
-                        className={`grid size-7 place-items-center rounded-full text-[9px] font-extrabold ${
-                          isToday ? "bg-[#7259e8] text-white" : outsideMonth ? "text-[#aaa4b1]" : "text-[#514b5d]"
-                        }`}
-                      >
-                        {dayNumber}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEventEditor(defaultEvent(day))}
-                        aria-label={`Add calendar item on ${day}`}
-                        className="grid size-6 place-items-center rounded-md text-[#aaa4b1] hover:bg-[#f3f0ff] hover:text-[#7259e8]"
-                      >
-                        <Plus className="size-3" />
-                      </button>
-                    </div>
-                    <div className="space-y-1">
-                      {shown.map((item) => {
-                        const color =
-                          item.kind === "task"
-                            ? item.type === "completed"
-                              ? "#36a079"
-                              : "#d76d68"
-                            : item.kind === "group"
-                              ? "#36a079"
-                              : eventColors[item.type] ?? "#7259e8";
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => item.item && setEventEditor(item.item)}
-                            title={`${formatDate(item.startsAt, timezone, { hour: "numeric", minute: "2-digit" })} ${item.title}`}
-                            className="block w-full truncate rounded-md px-1.5 py-1 text-left text-[7px] font-bold leading-3 sm:text-[8px]"
-                            style={{ color, backgroundColor: `${color}16`, borderLeft: `2px solid ${color}` }}
-                          >
-                            <span className="mr-1">
-                              {formatDate(item.startsAt, timezone, { hour: "numeric", minute: "2-digit" })}
-                            </span>
-                            {item.title}
-                          </button>
-                        );
-                      })}
-                      {items.length > shown.length && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAnchorKey(day);
-                            setSelectedDayKey(day);
-                            setCalendarMode("week");
-                          }}
-                          className="px-1 text-[7px] font-bold text-[#7259e8]"
-                        >
-                          +{items.length - shown.length} more
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+                    {dayNumber}
+                  </span>
+                  <span className="flex h-1.5 items-center justify-center gap-0.5">
+                    {dots.map((item, idx) => {
+                      const color =
+                        item.kind === "task"
+                          ? item.type === "completed"
+                            ? "#36a079"
+                            : "#d76d68"
+                          : item.kind === "group"
+                            ? "#36a079"
+                            : eventColors[item.type] ?? "#7259e8";
+                      return <i key={idx} className="size-1 rounded-full" style={{ background: color }} />;
+                    })}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Day agenda — iPhone Calendar style */}
+          <div className="mt-3 rounded-2xl border border-[#ece9f0] bg-[#fbfaff] p-3 sm:p-4">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-[.12em] text-[#9a94a3]">Selected day</p>
+                <h3 className="text-[15px] font-extrabold text-[#17132d]">
+                  {formatDate(`${selectedDayKey}T12:00:00Z`, timezone, { weekday: "long", month: "short", day: "numeric" })}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEventEditor(defaultEvent(selectedDayKey))}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#7259e8] px-3 text-[11px] font-extrabold text-white"
+              >
+                <Plus className="size-3.5" /> Add
+              </button>
+            </div>
+            <div className="space-y-2">
+              {(eventsByDay.get(selectedDayKey) ?? []).length === 0 ? (
+                <p className="rounded-xl bg-white px-3 py-6 text-center text-[12px] text-[#8a8494]">
+                  Nothing scheduled. Tap Add to create a task or event.
+                </p>
+              ) : (
+                (eventsByDay.get(selectedDayKey) ?? []).map((item) => {
+                  const color =
+                    item.kind === "task"
+                      ? item.type === "completed"
+                        ? "#36a079"
+                        : "#d76d68"
+                      : item.kind === "group"
+                        ? "#36a079"
+                        : eventColors[item.type] ?? "#7259e8";
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => item.item && setEventEditor(item.item)}
+                      className="flex w-full items-start gap-3 rounded-xl border border-[#ece9f0] bg-white px-3 py-2.5 text-left"
+                    >
+                      <span className="mt-1 size-2.5 shrink-0 rounded-full" style={{ background: color }} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13px] font-bold text-[#17132d]">{item.title}</span>
+                        <span className="mt-0.5 block text-[11px] text-[#8a8494]">
+                          {formatDate(item.startsAt, timezone, { hour: "numeric", minute: "2-digit" })}
+                          {item.kind === "task" ? " · Task" : ` · ${item.type}`}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
