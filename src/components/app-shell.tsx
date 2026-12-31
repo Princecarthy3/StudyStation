@@ -1596,9 +1596,9 @@ export function AppShell({
         </PullToRefresh>
       </div>
 
-      {/* Mobile Floating Bottom Bar */}
+      {/* Mobile Floating Bottom Bar — glassy Telegram-style tabs */}
       <nav
-        className="fixed inset-x-3 bottom-3 z-30 flex h-[64px] items-center justify-around rounded-[24px] border border-[#e5e1ec]/90 bg-white/95 px-1.5 shadow-[0_12px_40px_rgba(27,21,51,.18)] backdrop-blur-xl lg:hidden"
+        className="mobile-tab-bar fixed inset-x-3 bottom-3 z-30 flex h-[66px] items-center justify-around rounded-[28px] px-1.5 lg:hidden"
         aria-label="Mobile navigation"
       >
         {workspaceTabs.map((item) => {
@@ -1609,12 +1609,17 @@ export function AppShell({
               type="button"
               data-tour-id={`mobile-${item.id}`}
               onClick={() => navigate(item.id)}
-              className={`flex flex-1 flex-col items-center justify-center gap-1 rounded-2xl py-1.5 text-[10px] font-bold transition ${
-                active ? "bg-[#f3f0ff] font-extrabold text-[#7259e8]" : "text-[#8e8897] hover:text-[#17132d]"
+              className={`mobile-tab-item relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[10px] font-bold ${
+                active ? "mobile-tab-active" : "mobile-tab-idle"
               }`}
             >
-              <item.icon className="size-[18px]" />
-              <span className="truncate">{item.label}</span>
+              {active && <span className="mobile-tab-glow" aria-hidden />}
+              <item.icon
+                className={`size-[20px] transition-transform duration-300 ease-out ${
+                  active ? "scale-110" : "scale-100"
+                }`}
+              />
+              <span className="truncate transition-opacity duration-200">{item.label}</span>
             </button>
           );
         })}

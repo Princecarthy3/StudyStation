@@ -19,18 +19,18 @@
  */
 html[data-theme="dark"] .workspace-shell {
   color-scheme: dark;
-  --ink: #f3f0fa;
-  --muted: #c8c2d6;
-  --paper: #100f18;
-  --lavender-soft: #302a48;
-  --line: #353244;
-  background: #100f18 !important;
-  color: #f1edf8 !important;
+  --ink: #f5f5f7;
+  --muted: #aeaeb2;
+  --paper: #000000;
+  --lavender-soft: #2c2c2e;
+  --line: #38383a;
+  background: #000000 !important;
+  color: #f5f5f7 !important;
 }
 
 html[data-theme="dark"] .workspace-shell .bg-white,
 html[data-theme="dark"] .workspace-shell [class~="bg-white"] {
-  background-color: #1b1926 !important;
+  background-color: #1c1c1e !important;
 }
 
 html[data-theme="dark"] .workspace-shell [class*="bg-[#f"],
@@ -42,7 +42,7 @@ html[data-theme="dark"] .workspace-shell [class*="bg-[#f3"],
 html[data-theme="dark"] .workspace-shell [class*="bg-[#f2"],
 html[data-theme="dark"] .workspace-shell [class*="bg-[#f1"],
 html[data-theme="dark"] .workspace-shell [class*="bg-[#f0"] {
-  background-color: #242130 !important;
+  background-color: #1c1c1e !important;
 }
 
 /* Primary / body ink — must stay bright on dark surfaces */
@@ -1675,18 +1675,22 @@ html[data-theme="dark"] .workspace-shell .festive-snow-btn {
 
 /* Course segmented pill bar & Studio bottom-sheet animations */
 .course-pill-track {
-  background-color: #f3f0f9;
+  background-color: rgba(243, 240, 249, 0.85);
   border: 1px solid #e7e2f2;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
 }
 
 .course-pill-active {
   background-color: #ffffff;
   color: #17132d;
-  box-shadow: 0 2px 8px rgba(23, 19, 45, 0.08);
+  box-shadow: 0 2px 10px rgba(23, 19, 45, 0.1);
+  transition: background-color 220ms ease, color 220ms ease, box-shadow 220ms ease, transform 220ms ease;
 }
 
 .course-pill-idle {
   color: #716a82;
+  transition: color 220ms ease, background-color 220ms ease;
 }
 
 .course-pill-idle:hover {
@@ -1694,23 +1698,97 @@ html[data-theme="dark"] .workspace-shell .festive-snow-btn {
 }
 
 html[data-theme="dark"] .workspace-shell .course-pill-track {
-  background-color: #14121d !important;
-  border-color: #2f2c3d !important;
+  background-color: rgba(44, 44, 46, 0.72) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
 }
 
 html[data-theme="dark"] .workspace-shell .course-pill-active {
-  background-color: #2a263b !important;
+  background-color: #3a3a3c !important;
   color: #ffffff !important;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
 }
 
 html[data-theme="dark"] .workspace-shell .course-pill-idle {
-  color: #9c95ad !important;
+  color: #8e8e93 !important;
 }
 
 html[data-theme="dark"] .workspace-shell .course-pill-idle:hover {
-  color: #ffffff !important;
+  color: #f5f5f7 !important;
 }
+
+/* ===== Mobile tab bar (Telegram-style glass) ===== */
+.mobile-tab-bar {
+  border: 1px solid rgba(229, 225, 236, 0.85);
+  background: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(28px) saturate(1.6);
+  backdrop-filter: blur(28px) saturate(1.6);
+  box-shadow:
+    0 12px 40px rgba(27, 21, 51, 0.14),
+    0 1px 0 rgba(255, 255, 255, 0.65) inset;
+}
+
+.mobile-tab-item {
+  position: relative;
+  transition: color 220ms ease, transform 220ms ease;
+  z-index: 1;
+}
+
+.mobile-tab-idle {
+  color: #8e8897;
+}
+
+.mobile-tab-idle:active {
+  transform: scale(0.94);
+}
+
+.mobile-tab-active {
+  color: #7259e8;
+  font-weight: 800;
+}
+
+.mobile-tab-glow {
+  position: absolute;
+  inset: 4px 6px;
+  border-radius: 16px;
+  background: rgba(114, 89, 232, 0.12);
+  z-index: -1;
+  animation: mobile-tab-pop 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes mobile-tab-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+html[data-theme="dark"] .workspace-shell .mobile-tab-bar {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(28, 28, 30, 0.78);
+  -webkit-backdrop-filter: blur(32px) saturate(1.4);
+  backdrop-filter: blur(32px) saturate(1.4);
+  box-shadow:
+    0 12px 40px rgba(0, 0, 0, 0.45),
+    0 1px 0 rgba(255, 255, 255, 0.06) inset;
+}
+
+html[data-theme="dark"] .workspace-shell .mobile-tab-idle {
+  color: #8e8e93;
+}
+
+html[data-theme="dark"] .workspace-shell .mobile-tab-active {
+  color: #c4b5fd;
+}
+
+html[data-theme="dark"] .workspace-shell .mobile-tab-glow {
+  background: rgba(167, 139, 250, 0.18);
+}
+
+
 
 @keyframes studio-sheet-up {
   from {
@@ -1725,4 +1803,42 @@ html[data-theme="dark"] .workspace-shell .course-pill-idle:hover {
 
 .studio-sheet-enter {
   animation: studio-sheet-up 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+
+/* Dark mode header + panels — Telegram-like surfaces */
+html[data-theme="dark"] .workspace-shell header.sticky {
+  background: rgba(0, 0, 0, 0.72) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(1.4) !important;
+  backdrop-filter: blur(24px) saturate(1.4) !important;
+}
+
+html[data-theme="dark"] .workspace-shell .profile-panel,
+html[data-theme="dark"] .workspace-shell .glass-panel {
+  background: #1c1c1e !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-theme="dark"] .workspace-shell input,
+html[data-theme="dark"] .workspace-shell textarea,
+html[data-theme="dark"] .workspace-shell select {
+  background-color: #2c2c2e !important;
+  border-color: #3a3a3c !important;
+  color: #f5f5f7 !important;
+}
+
+html[data-theme="dark"] .workspace-shell input::placeholder,
+html[data-theme="dark"] .workspace-shell textarea::placeholder {
+  color: #8e8e93 !important;
+}
+
+html[data-theme="dark"] .workspace-shell [class*="border-[#e"],
+html[data-theme="dark"] .workspace-shell [class*="border-[#f"] {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-theme="dark"] .workspace-shell .divide-\[\#f0edf5\] > :not([hidden]) ~ :not([hidden]),
+html[data-theme="dark"] .workspace-shell [class*="divide-[#f"] > * + * {
+  border-color: rgba(255, 255, 255, 0.08) !important;
 }
