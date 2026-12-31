@@ -367,7 +367,10 @@ export function Stage6Courses({
     .filter((course) => selectedTerm === "all" || !course.term || course.term === selectedTerm)
     .filter((course) => `${course.code} ${course.title} ${course.term ?? ""}`.toLowerCase().includes(search.toLowerCase())), [courses, search, selectedTerm, showArchived]);
   const selectedCourse = courses.find((course) => course.id === selectedCourseId) ?? null;
-  const courseLectures = selectedCourse ? data.lectures.filter((lecture) => lecture.courseId === selectedCourse.id) : [];
+  const courseLectures = useMemo(
+    () => (selectedCourse ? data.lectures.filter((lecture) => lecture.courseId === selectedCourse.id) : []),
+    [data.lectures, selectedCourse]
+  );
 
   function runAction(action: () => Promise<Stage6ActionResult>, successCallback?: () => void) {
     startTransition(async () => {

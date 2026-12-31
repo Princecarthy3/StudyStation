@@ -543,7 +543,20 @@ export function AppShell({
           }
         }
         notifiedIds.current = new Set(next.map((item) => item.id));
-        setNotifications(next);
+        setNotifications((previous) => {
+          if (
+            previous.length === next.length &&
+            previous.every(
+              (item, idx) =>
+                item.id === next[idx].id &&
+                item.read_at === next[idx].read_at &&
+                item.created_at === next[idx].created_at
+            )
+          ) {
+            return previous;
+          }
+          return next;
+        });
       } catch { return; }
     };
     void loadNotifications();

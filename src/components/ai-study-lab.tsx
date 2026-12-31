@@ -387,6 +387,15 @@ export function AiStudyLab({
     [scopedGenerations, selectedId]
   );
 
+  const courseLectureIdsRef = useRef(courseLectureIds);
+  const initialGenerationIdRef = useRef(initialGenerationId);
+  useEffect(() => {
+    courseLectureIdsRef.current = courseLectureIds;
+  }, [courseLectureIds]);
+  useEffect(() => {
+    initialGenerationIdRef.current = initialGenerationId;
+  }, [initialGenerationId]);
+
   const load = useCallback(async () => {
     try {
       const data = await fetchStudyLabData();
@@ -394,12 +403,20 @@ export function AiStudyLab({
       setSources(data.lectures);
       setGenerations(data.generations);
       const nextSources = courseId ? data.lectures.filter((l) => l.course_id === courseId) : data.lectures;
-      const lecSet = new Set<string>([...(courseLectureIds ?? []), ...nextSources.map((s) => s.id)]);
+      const lecSet = new Set<string>([...(courseLectureIdsRef.current ?? []), ...nextSources.map((s) => s.id)]);
       const nextGens = courseId
         ? data.generations.filter((g) => typeof g.input_metadata?.lectureId === "string" && lecSet.has(g.input_metadata.lectureId))
         : data.generations;
-      setSelectedSource((previous) => nextSources.some((lecture) => lecture.id === previous) ? previous : nextSources[0]?.id ?? "");
-      setSelectedId((previous) => nextGens.some((g) => g.id === previous) ? previous : nextGens[0]?.id ?? "");
+      setSelectedSource((previous) =>
+        previous && nextSources.some((lecture) => lecture.id === previous)
+          ? previous
+          : nextSources[0]?.id ?? ""
+      );
+      setSelectedId((previous) =>
+        previous && nextGens.some((g) => g.id === previous)
+          ? previous
+          : nextGens[0]?.id ?? ""
+      );
       setEditedOutput(nextGens[0]?.output ? JSON.stringify(nextGens[0].output, null, 2) : "");
       setVideoRefreshNonce((n) => n + 1);
     } catch (loadError) {
@@ -407,7 +424,7 @@ export function AiStudyLab({
     } finally {
       setLoading(false);
     }
-  }, [courseId, courseLectureIds]);
+  }, [courseId]);
 
   useEffect(() => {
     let active = true;
@@ -417,12 +434,21 @@ export function AiStudyLab({
       setSources(data.lectures);
       setGenerations(data.generations);
       const nextSources = courseId ? data.lectures.filter((l) => l.course_id === courseId) : data.lectures;
-      const lecSet = new Set<string>([...(courseLectureIds ?? []), ...nextSources.map((s) => s.id)]);
+      const lecSet = new Set<string>([...(courseLectureIdsRef.current ?? []), ...nextSources.map((s) => s.id)]);
       const nextGens = courseId
         ? data.generations.filter((g) => typeof g.input_metadata?.lectureId === "string" && lecSet.has(g.input_metadata.lectureId))
         : data.generations;
-      setSelectedSource(nextSources[0]?.id ?? "");
-      setSelectedId(initialGenerationId && nextGens.some((g) => g.id === initialGenerationId) ? initialGenerationId : nextGens[0]?.id ?? "");
+      const targetGenId = initialGenerationIdRef.current;
+      setSelectedSource((previous) =>
+        previous && nextSources.some((lecture) => lecture.id === previous)
+          ? previous
+          : nextSources[0]?.id ?? ""
+      );
+      setSelectedId((previous) => {
+        if (targetGenId && nextGens.some((g) => g.id === targetGenId)) return targetGenId;
+        if (previous && nextGens.some((g) => g.id === previous)) return previous;
+        return nextGens[0]?.id ?? "";
+      });
       setEditedOutput(nextGens[0]?.output ? JSON.stringify(nextGens[0].output, null, 2) : "");
     }).catch((loadError: unknown) => {
       if (active) setError(loadError instanceof Error ? loadError.message : "The study lab could not be loaded.");
@@ -430,7 +456,7 @@ export function AiStudyLab({
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [courseId, courseLectureIds, initialGenerationId]);
+  }, [courseId]);
 
   async function shareCurrentQuiz(generationId: string) {
     setShareLinkBusy(true);
